@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DiffWatch.Client/DiffWatch.Client.csproj" />
+    <Project Path="src/DiffWatch.Server/DiffWatch.Server.csproj" />
+    <Project Path="src/DiffWatch.Shared/DiffWatch.Shared.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DiffWatch.Tests/DiffWatch.Tests.csproj" />
+  </Folder>
+</Solution>

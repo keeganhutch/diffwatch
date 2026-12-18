@@ -1,0 +1,57 @@
+# .NET build & publish outputs
+[Bb]in/
+[Oo]bj/
+out/
+publish/
+[Ll]og/
+[Ll]ogs/
+
+# NuGet & package artifacts
+*.nupkg
+*.snupkg
+packages/
+*.nuget.props
+*.nuget.targets
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# Test results & code coverage (VSTest + MTP + Coverlet)
+[Tt]est[Rr]esult*/
+coverage*/
+*.coverage
+*.coveragexml
+*.trx
+coverage.cobertura.xml
+coverage.opencover.xml
+coverage.json
+
+# Local secrets & environment config
+appsettings.Local.json
+appsettings.*.local.json
+.env
+.env.*
+!.env.example
+*.pfx
+*.key
+# Remove/comment if committing an assembly-scoped public OSS community key:
+sixlabors.lic
+
+# IDEs & editors
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.sln.iml
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
