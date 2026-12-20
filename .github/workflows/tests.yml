@@ -32,6 +32,9 @@ jobs:
       - name: Build solution
         run: dotnet build DiffWatch.slnx --configuration Release --no-restore
 
+      - name: Install Playwright Chromium
+        run: tests/DiffWatch.Tests/bin/Release/net10.0/.playwright/node/linux-x64/node tests/DiffWatch.Tests/bin/Release/net10.0/.playwright/package/cli.js install --with-deps chromium
+
       - name: Run tests
         run: dotnet test --solution DiffWatch.slnx --configuration Release --no-build
 

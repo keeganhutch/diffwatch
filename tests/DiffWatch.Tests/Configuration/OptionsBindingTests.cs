@@ -20,7 +20,10 @@ public sealed class OptionsBindingTests
         ["MAX_CONCURRENT_CHECKS"] = "4",
         ["MIN_INTERVAL_MINUTES"] = "1",
         ["RETENTION_CHANGED_RUNS"] = "25",
-        ["SNAPSHOT_STORAGE_PATH"] = "/tmp/diffwatch-snapshots"
+        ["SNAPSHOT_STORAGE_PATH"] = "/tmp/diffwatch-snapshots",
+        ["CHECK_TIMEOUT_SECONDS"] = "90",
+        ["PREVIEW_TTL_MINUTES"] = "30",
+        ["PREVIEW_STORAGE_PATH"] = "/tmp/diffwatch-previews"
     };
 
     // mock builds
@@ -111,6 +114,10 @@ public sealed class OptionsBindingTests
         Assert.Equal(1, runtime.MinIntervalMinutes);
         Assert.Equal(25, runtime.RetentionChangedRuns);
         Assert.Equal("/tmp/diffwatch-snapshots", runtime.SnapshotStoragePath);
+        Assert.Equal(90, runtime.CheckTimeoutSeconds);
+        Assert.Equal(30, runtime.PreviewTtlMinutes);
+        Assert.Equal("/tmp/diffwatch-previews", runtime.PreviewStoragePath);
+        Assert.Equal("/tmp/diffwatch-previews", runtime.EffectivePreviewStoragePath);
     }
 
     [Fact]
@@ -138,6 +145,10 @@ public sealed class OptionsBindingTests
         Assert.Equal(5, runtime.MinIntervalMinutes);
         Assert.Equal(50, runtime.RetentionChangedRuns);
         Assert.Equal("/data/snapshots", runtime.SnapshotStoragePath);
+        Assert.Equal(45, runtime.CheckTimeoutSeconds);
+        Assert.Equal(15, runtime.PreviewTtlMinutes);
+        Assert.Null(runtime.PreviewStoragePath);
+        Assert.Equal(Path.Combine("/data/snapshots", "_previews"), runtime.EffectivePreviewStoragePath);
     }
 
     [Theory]
@@ -154,6 +165,10 @@ public sealed class OptionsBindingTests
     [InlineData("MIN_INTERVAL_MINUTES", "0")]
     [InlineData("RETENTION_CHANGED_RUNS", "0")]
     [InlineData("SNAPSHOT_STORAGE_PATH", "   ")]
+    [InlineData("CHECK_TIMEOUT_SECONDS", "4")]
+    [InlineData("CHECK_TIMEOUT_SECONDS", "601")]
+    [InlineData("PREVIEW_TTL_MINUTES", "0")]
+    [InlineData("PREVIEW_TTL_MINUTES", "1441")]
     public void AddDiffWatchOptions_ThrowsWhenRequiredOrRangeValidationFails(string key, string? value)
     {
         var settings = CreateValidSettings();

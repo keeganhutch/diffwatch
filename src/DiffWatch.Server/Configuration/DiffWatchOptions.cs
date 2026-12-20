@@ -59,6 +59,22 @@ public sealed class RuntimeOptions
     [ConfigurationKeyName("SNAPSHOT_STORAGE_PATH")]
     [Required(ErrorMessage = "SNAPSHOT_STORAGE_PATH is required.")]
     public string SnapshotStoragePath { get; set; } = "/data/snapshots";
+
+    [ConfigurationKeyName("CHECK_TIMEOUT_SECONDS")]
+    [Range(5, 600, ErrorMessage = "CHECK_TIMEOUT_SECONDS must be between 5 and 600.")]
+    public int CheckTimeoutSeconds { get; set; } = 45;
+
+    [ConfigurationKeyName("PREVIEW_TTL_MINUTES")]
+    [Range(1, 1440, ErrorMessage = "PREVIEW_TTL_MINUTES must be between 1 and 1440.")]
+    public int PreviewTtlMinutes { get; set; } = 15;
+
+    [ConfigurationKeyName("PREVIEW_STORAGE_PATH")]
+    public string? PreviewStoragePath { get; set; }
+
+    public string EffectivePreviewStoragePath =>
+        string.IsNullOrWhiteSpace(PreviewStoragePath)
+            ? Path.Combine(SnapshotStoragePath, "_previews")
+            : PreviewStoragePath;
 }
 
 public static class OptionsServiceCollectionExtensions

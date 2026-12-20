@@ -14,10 +14,17 @@ RUN dotnet publish src/DiffWatch.Server/DiffWatch.Server.csproj \
 
 # runs the application off the build
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS final
-RUN mkdir -p /data/snapshots \
-    && chown -R $APP_UID:$APP_UID /data/snapshots
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /app
 COPY --from=build /app/publish .
+# this step sets up Playwright Chromium, its OS deps, and non-root permissions
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && /app/.playwright/node/linux-x64/node /app/.playwright/package/cli.js install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data/snapshots \
+    && chown -R $APP_UID:$APP_UID /data/snapshots \
+    && chmod -R a+rX /ms-playwright
 EXPOSE 8080
 USER $APP_UID
 ENTRYPOINT ["dotnet", "DiffWatch.Server.dll"]

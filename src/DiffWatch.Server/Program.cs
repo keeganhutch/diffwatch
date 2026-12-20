@@ -1,3 +1,4 @@
+using DiffWatch.Server.Capture;
 using DiffWatch.Server.Configuration;
 using DiffWatch.Server.Data;
 using DiffWatch.Server.Hubs;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDiffWatchOptions(builder.Configuration);
+builder.Services.AddDiffWatchCapture();
 builder.Services.AddDbContextFactory<DiffWatchDbContext>((sp, options) =>
 {
     var dbOptions = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;
