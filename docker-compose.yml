@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-diffwatch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: ${POSTGRES_DB:-diffwatch}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-diffwatch} -d ${POSTGRES_DB:-diffwatch}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  diffwatch-app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=${POSTGRES_DB:-diffwatch};Username=${POSTGRES_USER:-diffwatch};Password=${POSTGRES_PASSWORD:-changeme}
+    ports:
+      - "${DIFFWATCH_PORT:-8080}:8080"
+    volumes:
+      - snapshots_data:/data/snapshots
+    shm_size: 1gb
+
+volumes:
+  postgres_data:
+  snapshots_data:

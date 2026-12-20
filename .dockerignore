@@ -1,0 +1,14 @@
+.git
+.github
+**/bin
+**/obj
+**/TestResults
+coverage*
+*.coverage
+*.coveragexml
+*.trx
+.env
+.env.*
+!.env.example
+src/DiffWatch.Server/sixlabors.lic
+README.md
