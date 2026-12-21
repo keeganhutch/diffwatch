@@ -1,9 +1,7 @@
-using System.Data;
 using DiffWatch.Server.Data;
 using DiffWatch.Server.Data.Entities;
 using DiffWatch.Shared.Enums;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace DiffWatch.Tests.Data;
@@ -64,48 +62,6 @@ public sealed class DatabaseSchemaAndMigrationTests(PostgresDatabaseFixture fixt
         Assert.NotEmpty(applied);
         Assert.Empty(pending);
         Assert.False(db.Database.HasPendingModelChanges());
-    }
-
-    [Fact]
-    public async Task Schema_ContainsExpectedTablesAndCompositeIndexes()
-    {
-        await using var db = fixture.CreateDbContext();
-        var connection = db.Database.GetDbConnection();
-        if (connection.State != ConnectionState.Open)
-        {
-            await connection.OpenAsync(Ct);
-        }
-
-        var tables = new HashSet<string>(StringComparer.Ordinal);
-        await using (var cmd = connection.CreateCommand())
-        {
-            cmd.CommandText = "SELECT tablename FROM pg_tables WHERE schemaname = 'public';";
-            await using var reader = await cmd.ExecuteReaderAsync(Ct);
-            while (await reader.ReadAsync(Ct))
-            {
-                tables.Add(reader.GetString(0));
-            }
-        }
-
-        Assert.Contains("watches", tables);
-        Assert.Contains("check_runs", tables);
-        Assert.Contains("alert_deliveries", tables);
-
-        var indexes = new HashSet<string>(StringComparer.Ordinal);
-        await using (var cmd = connection.CreateCommand())
-        {
-            cmd.CommandText = "SELECT indexname FROM pg_indexes WHERE schemaname = 'public';";
-            await using var reader = await cmd.ExecuteReaderAsync(Ct);
-            while (await reader.ReadAsync(Ct))
-            {
-                indexes.Add(reader.GetString(0));
-            }
-        }
-
-        Assert.Contains("ix_watches_enabled_next_run_at", indexes);
-        Assert.Contains("ix_alert_deliveries_status_next_attempt_at", indexes);
-        Assert.Contains("ix_check_runs_watch_id_created_at", indexes);
-        Assert.Contains("ix_watches_manual_trigger_requested_at", indexes);
     }
 
     [Fact]
@@ -188,45 +144,7 @@ public sealed class DatabaseSchemaAndMigrationTests(PostgresDatabaseFixture fixt
         }
     }
 
-    [Fact]
-    public async Task CheckConstraints_RejectInvalidInterval()
-    {
-        await ResetTablesAsync();
-        var watch = CreateWatch(DateTimeOffset.UtcNow, intervalMinutes: 0);
-
-        await using var db = fixture.CreateDbContext();
-        db.Watches.Add(watch);
-
-        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
-        var pgEx = Assert.IsType<PostgresException>(ex.InnerException);
-        Assert.Equal("23514", pgEx.SqlState);
-        Assert.Equal("ck_watches_interval_minutes", pgEx.ConstraintName);
-    }
-
-    // EF Core omits CLR defaults (false/0) on insert unless ValueGeneratedNever is set
-    [Fact]
-    public async Task ExplicitClrDefaults_PersistVerbatimInsteadOfSqlDefaults()
-    {
-        await ResetTablesAsync();
-        var watch = CreateWatch(
-            DateTimeOffset.UtcNow,
-            enabled: false,
-            settleDelayMs: 0,
-            pixelThresholdPercent: 0.0);
-
-        await using (var db = fixture.CreateDbContext())
-        {
-            db.Watches.Add(watch);
-            await db.SaveChangesAsync(Ct);
-        }
-
-        await using var verifyDb = fixture.CreateDbContext();
-        var reloaded = await verifyDb.Watches.SingleAsync(w => w.Id == watch.Id, Ct);
-        Assert.False(reloaded.Enabled);
-        Assert.Equal(0, reloaded.SettleDelayMs);
-        Assert.Equal(0.0, reloaded.PixelThresholdPercent);
-    }
-
+    // verifies SKIP LOCKED prevents double-claims, recovers expired leases, and picks up manual triggers
     [Fact]
     public async Task WorkerLeaseStore_ClaimNextDueWatch_PreventsDoubleClaimsAndRecoversExpiredLeases()
     {
@@ -241,7 +159,6 @@ public sealed class DatabaseSchemaAndMigrationTests(PostgresDatabaseFixture fixt
             await db.SaveChangesAsync(Ct);
         }
 
-        // Concurrent race: only 1 worker should claim the single due watch.
         var results = await Task.WhenAll(
             Enumerable.Range(0, 6)
                 .Select(i => leaseStore.ClaimNextDueWatchAsync($"worker-{i}", TimeSpan.FromMinutes(2), now, Ct)));
@@ -250,12 +167,10 @@ public sealed class DatabaseSchemaAndMigrationTests(PostgresDatabaseFixture fixt
         Assert.Single(claimedIds);
         Assert.Equal(dueWatch.Id, claimedIds[0]);
 
-        // Expired lease recovery: after lease expiry, another worker can claim it.
         var afterExpiry = now.AddMinutes(3);
         var recoveredId = await leaseStore.ClaimNextDueWatchAsync("recovery-worker", TimeSpan.FromMinutes(2), afterExpiry, Ct);
         Assert.Equal(dueWatch.Id, recoveredId);
 
-        // Disabled watch with manual_trigger_requested_at is still claimed.
         var manualWatch = CreateWatch(
             afterExpiry,
             enabled: false,

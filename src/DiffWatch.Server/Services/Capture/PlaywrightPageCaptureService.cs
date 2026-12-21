@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 
-namespace DiffWatch.Server.Capture;
+namespace DiffWatch.Server.Services.Capture;
 
 // page readiness pipeline + dual-mode (Visual Bounding Box & CSS Selector) Image + DOM capture
 public sealed class PlaywrightPageCaptureService(
@@ -19,7 +19,7 @@ public sealed class PlaywrightPageCaptureService(
     private const int FontsReadyTimeoutMs = 5000;
     private const float SelectorVisibleTimeoutMs = 5000f;
 
-    private const string DomExtractionResourceName = "DiffWatch.Server.Capture.dom-extraction.js";
+    private const string DomExtractionResourceName = "DiffWatch.Server.Services.Capture.dom-extraction.js";
     private static readonly string DomExtractionScript = LoadEmbeddedScript(DomExtractionResourceName);
 
     private const string MeasureFullPageHeightScript = """

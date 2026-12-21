@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace DiffWatch.Server.Storage;
+namespace DiffWatch.Server.Services.Storage;
 
 public interface IPreviewCache
 {

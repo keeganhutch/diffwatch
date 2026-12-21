@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Playwright;
 
-namespace DiffWatch.Server.Capture;
+namespace DiffWatch.Server.Services.Capture;
 
 // bundles IPlaywright and IBrowser so both get cleaned up together on crash or shutdown
 public sealed record PlaywrightBrowserHandle(IPlaywright Playwright, IBrowser Browser) : IAsyncDisposable

@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Capture/dom-extraction.js" LogicalName="DiffWatch.Server.Capture.dom-extraction.js" />
+    <EmbeddedResource Include="Services/Capture/dom-extraction.js" LogicalName="DiffWatch.Server.Services.Capture.dom-extraction.js" />
   </ItemGroup>
 
   <ItemGroup>

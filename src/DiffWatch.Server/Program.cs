@@ -1,8 +1,8 @@
-using DiffWatch.Server.Capture;
+using DiffWatch.Server.Services.Capture;
 using DiffWatch.Server.Configuration;
 using DiffWatch.Server.Data;
-using DiffWatch.Server.Hubs;
-using DiffWatch.Server.Storage;
+using DiffWatch.Server.Api;
+using DiffWatch.Server.Services.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 

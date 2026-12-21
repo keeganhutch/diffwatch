@@ -2,7 +2,7 @@ using DiffWatch.Server.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace DiffWatch.Server.Storage;
+namespace DiffWatch.Server.Services.Storage;
 
 // tracks files written inside one write-before-commit scope so failures clean up only new files
 public interface ISnapshotTransaction

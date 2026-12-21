@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using DiffWatch.Shared.Enums;
 
-namespace DiffWatch.Server.Capture;
+namespace DiffWatch.Server.Services.Capture;
 
 // capture request/response models and contracts for dual Image + DOM capture
 
