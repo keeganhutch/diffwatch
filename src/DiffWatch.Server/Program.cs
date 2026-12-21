@@ -2,12 +2,14 @@ using DiffWatch.Server.Capture;
 using DiffWatch.Server.Configuration;
 using DiffWatch.Server.Data;
 using DiffWatch.Server.Hubs;
+using DiffWatch.Server.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDiffWatchOptions(builder.Configuration);
 builder.Services.AddDiffWatchCapture();
+builder.Services.AddDiffWatchStorage();
 builder.Services.AddDbContextFactory<DiffWatchDbContext>((sp, options) =>
 {
     var dbOptions = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;
@@ -22,8 +24,7 @@ if (app.Environment.IsDevelopment())
 {
     app.UseWebAssemblyDebugging();
 }
-app.UseBlazorFrameworkFiles();
-app.UseStaticFiles();
+app.MapStaticAssets();
 
 // initial healthcheck to check if app setup correctly
 app.MapGet("/api/health", async (IDbContextFactory<DiffWatchDbContext> dbFactory, CancellationToken ct) =>

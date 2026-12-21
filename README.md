@@ -4,12 +4,12 @@ overview (write up)
 
 ### Tech Stack
 
-- **Backend & Workers:** .NET 10, ASP.NET Core Minimal APIs, SignalR (`/hubs/watch-updates`)
-- **Frontend:** Blazor WebAssembly (.NET 10) hosted by `DiffWatch.Server`
-- **Database:** PostgreSQL 17, EF Core + Npgsql (code-first migrations + `FOR UPDATE SKIP LOCKED` worker claims)
-- **Capture & Diffing (planned):** `Microsoft.Playwright` (Chromium), `SixLabors.ImageSharp`, `DiffPlex`
-- **Alerting (planned):** `MailKit` (SMTP)
-- **Testing:** xUnit v3, `Testcontainers.PostgreSql` (Microsoft.Testing.Platform runner)
+- **Backend & Workers:** .NET 10, ASP.NET Core Minimal APIs, SignalR
+- **Frontend:** Blazor WebAssembly
+- **Database:** PostgreSQL 17, EF Core + Npgsql
+- **Capture & Diffing:** Microsoft.Playwright (Chromium), SixLabors.ImageSharp, DiffPlex
+- **Alerting (planned):** MailKit (SMTP)
+- **Testing:** xUnit v3, Testcontainers.PostgreSql
 
 ## Solution Layout
 
@@ -26,7 +26,7 @@ DiffWatch.slnx
 ## Prerequisites
 
 - **Docker** and **Docker Compose** (for running the app and PostgreSQL)
-- **.NET 10 SDK** *(optional — only needed to build or run tests directly outside Docker)*
+- **.NET 10 SDK** *(optional, only needed to build or run tests directly outside Docker)*
 
 ## Configuration
 
