@@ -1,15 +1,19 @@
+using DiffWatch.Server.Services.Alerting;
 using DiffWatch.Server.Services.Capture;
 using DiffWatch.Server.Configuration;
 using DiffWatch.Server.Data;
 using DiffWatch.Server.Api;
 using DiffWatch.Server.Services.Storage;
+using DiffWatch.Shared.DTOs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddProblemDetails();
 builder.Services.AddDiffWatchOptions(builder.Configuration);
 builder.Services.AddDiffWatchCapture();
 builder.Services.AddDiffWatchStorage();
+builder.Services.AddDiffWatchAlerting();
 builder.Services.AddDbContextFactory<DiffWatchDbContext>((sp, options) =>
 {
     var dbOptions = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;
@@ -47,7 +51,13 @@ app.MapGet("/api/health", async (IDbContextFactory<DiffWatchDbContext> dbFactory
         statusCode: StatusCodes.Status503ServiceUnavailable);
 });
 
-app.MapHub<WatchUpdatesHub>("/hubs/watch-updates");
+app.MapPreviewEndpoints();
+app.MapWatchEndpoints();
+app.MapRunEndpoints();
+app.MapArtifactEndpoints();
+app.MapSettingsEndpoints();
+
+app.MapHub<WatchUpdatesHub>(WatchUpdateEventNames.HubPath);
 app.MapFallbackToFile("index.html");
 
 await app.RunAsync();

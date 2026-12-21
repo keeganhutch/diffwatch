@@ -1,11 +1,15 @@
+using System.Text.Json.Serialization;
+
 namespace DiffWatch.Shared.Enums;
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum SelectorMode
 {
     Box,
     Css
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum CheckRunStatus
 {
     Baseline,
@@ -15,12 +19,14 @@ public enum CheckRunStatus
     Failed
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum AlertType
 {
     Change,
     AutoPaused
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum AlertDeliveryStatus
 {
     Pending,

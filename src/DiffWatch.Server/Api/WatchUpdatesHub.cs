@@ -1,7 +1,8 @@
+using DiffWatch.Shared.DTOs;
 using Microsoft.AspNetCore.SignalR;
 
 namespace DiffWatch.Server.Api;
 
-public class WatchUpdatesHub : Hub
+public sealed class WatchUpdatesHub : Hub<IWatchUpdatesClient>
 {
 }
