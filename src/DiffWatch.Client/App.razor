@@ -1,10 +1,16 @@
 ﻿<Router AppAssembly="@typeof(App).Assembly">
     <Found Context="routeData">
-        <RouteView RouteData="@routeData" />
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
         <FocusOnNavigate RouteData="@routeData" Selector="h1" />
     </Found>
     <NotFound>
-        <PageTitle>Not found</PageTitle>
-        <p role="alert">Sorry, there's nothing at this address.</p>
+        <LayoutView Layout="@typeof(MainLayout)">
+            <PageTitle>Not found - DiffWatch</PageTitle>
+            <div class="not-found-card">
+                <h1>Page not found</h1>
+                <p>The requested address does not exist.</p>
+                <a href="/" class="btn btn-primary">Back to watches</a>
+            </div>
+        </LayoutView>
     </NotFound>
 </Router>

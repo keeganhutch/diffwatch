@@ -1,0 +1,54 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@using Microsoft.AspNetCore.SignalR.Client
+@inject WatchUpdatesClient UpdatesClient
+
+@if (_attemptedInitialConnect && _connectionState is HubConnectionState.Reconnecting or HubConnectionState.Disconnected)
+{
+    <div class="conn-strip @(_connectionState == HubConnectionState.Reconnecting ? "is-reconnecting" : "is-disconnected")" role="status">
+        @if (_connectionState == HubConnectionState.Reconnecting)
+        {
+            <span>Connection lost. Reconnecting...</span>
+        }
+        else
+        {
+            <span>Live updates disconnected.</span>
+            <button type="button" class="conn-retry" @onclick="ReconnectAsync">Reconnect</button>
+        }
+    </div>
+}
+
+<main class="container">
+    @Body
+</main>
+
+@code {
+    private HubConnectionState _connectionState = HubConnectionState.Disconnected;
+    private bool _attemptedInitialConnect;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _connectionState = UpdatesClient.ConnectionState;
+        UpdatesClient.ConnectionStateChanged += HandleConnectionStateChanged;
+        await UpdatesClient.EnsureStartedAsync();
+        _connectionState = UpdatesClient.ConnectionState;
+        _attemptedInitialConnect = true;
+    }
+
+    private void HandleConnectionStateChanged(HubConnectionState state)
+    {
+        _connectionState = state;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ReconnectAsync()
+    {
+        await UpdatesClient.EnsureStartedAsync();
+        _connectionState = UpdatesClient.ConnectionState;
+    }
+
+    public void Dispose()
+    {
+        UpdatesClient.ConnectionStateChanged -= HandleConnectionStateChanged;
+    }
+}

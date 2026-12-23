@@ -1,5 +1,130 @@
 ﻿@page "/"
+@inject DiffWatchApiClient ApiClient
 
 <PageTitle>DiffWatch</PageTitle>
 
-<h1>Hello, world!</h1>
+<section>
+    <div class="page-header">
+        <h1>DiffWatch</h1>
+        <a href="/watches/new" class="btn btn-primary">+ New watch</a>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="banner banner-err" role="alert">
+            <span>@_errorMessage</span>
+            <button type="button" class="banner-dismiss" @onclick="() => _errorMessage = null">Dismiss</button>
+        </div>
+    }
+
+    @if (_loading)
+    {
+        <div class="state-card">
+            <span class="spinner spinner-lg"></span>
+            <span>Loading watches...</span>
+        </div>
+    }
+    else if (_watches.Count == 0)
+    {
+        <div class="state-card">
+            <h2>No watches configured yet</h2>
+            <p>Add a URL to start monitoring visual and text changes.</p>
+            <a href="/watches/new" class="btn btn-primary">+ Create your first watch</a>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            @foreach (var watch in _watches)
+            {
+                <div @key="watch.Id" class="watch-row">
+                    <div class="watch-main">
+                        <span class="@GetDotClass(watch)"></span>
+                        <div class="watch-meta">
+                            <span class="watch-name">@watch.Name</span>
+                            <span class="watch-url">@watch.Url</span>
+                        </div>
+                    </div>
+
+                    <div>
+                        <span class="@GetStatusPillClass(watch)">@FormatStatus(watch)</span>
+                    </div>
+
+                    <div class="sched">
+                        @if (watch.IsAutoPaused)
+                        {
+                            <span>Auto-paused</span>
+                        }
+                        else if (!watch.Enabled)
+                        {
+                            <span>Paused</span>
+                        }
+                        else
+                        {
+                            <span>Every @($"{watch.IntervalMinutes}m")</span>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private readonly List<WatchSummaryDto> _watches = [];
+    private bool _loading = true;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var items = await ApiClient.GetWatchesAsync();
+            _watches.Clear();
+            _watches.AddRange(items);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to load watches: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string GetDotClass(WatchSummaryDto watch)
+    {
+        if (watch.IsRunning)
+        {
+            return "dot dot-running";
+        }
+
+        if (watch.IsAutoPaused || watch.LatestRunStatus == CheckRunStatus.Failed)
+        {
+            return "dot dot-err";
+        }
+
+        return watch.LatestRunStatus == CheckRunStatus.Changed
+            ? "dot dot-warn"
+            : "dot dot-neutral";
+    }
+
+    private static string GetStatusPillClass(WatchSummaryDto watch) => watch.LatestRunStatus switch
+    {
+        CheckRunStatus.Failed => "pill pill-err tabular",
+        CheckRunStatus.Changed => "pill pill-warn tabular",
+        CheckRunStatus.ChangedFiltered => "pill pill-filtered tabular",
+        _ => "pill pill-neutral tabular"
+    };
+
+    private static string FormatStatus(WatchSummaryDto watch) => watch.LatestRunStatus switch
+    {
+        CheckRunStatus.Failed => "Failed",
+        CheckRunStatus.Changed => "Changed",
+        CheckRunStatus.Unchanged => "Unchanged",
+        CheckRunStatus.ChangedFiltered => "Filtered",
+        CheckRunStatus.Baseline => "Baseline",
+        _ => "Pending"
+    };
+}
