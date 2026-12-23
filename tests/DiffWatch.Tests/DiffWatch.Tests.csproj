@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\DiffWatch.Client\DiffWatch.Client.csproj" />
     <ProjectReference Include="..\..\src\DiffWatch.Server\DiffWatch.Server.csproj" />
     <ProjectReference Include="..\..\src\DiffWatch.Shared\DiffWatch.Shared.csproj" />
   </ItemGroup>
