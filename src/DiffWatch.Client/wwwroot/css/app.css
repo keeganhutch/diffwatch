@@ -2,6 +2,7 @@
   --bg-canvas: #0d0f10;
   --bg-surface: #141719;
   --bg-elevated: #1c2023;
+  --bg-hover: #1d2226;
 
   --border-subtle: #252a2e;
   --border-default: #32383e;
@@ -23,6 +24,7 @@
   --status-warn-bg: rgba(251, 191, 36, 0.14);
   --status-err: #f87171;
   --status-err-bg: rgba(248, 113, 113, 0.14);
+  --status-ok-bg: rgba(52, 211, 153, 0.12);
 
   --dot-neutral: #6e7781;
   --dot-running: #38bdf8;
@@ -69,7 +71,8 @@ a {
   text-decoration: none;
 }
 
-button {
+button,
+input {
   font: inherit;
   color: inherit;
 }
@@ -93,7 +96,8 @@ h2 {
 }
 
 button:focus-visible,
-a:focus-visible {
+a:focus-visible,
+input:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
@@ -116,6 +120,13 @@ a:focus-visible {
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 20px;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .not-found-card {
@@ -183,11 +194,9 @@ a:focus-visible {
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
-  border: 1px solid transparent;
   font-size: var(--text-sm);
   font-weight: 500;
   white-space: nowrap;
@@ -248,6 +257,12 @@ a:focus-visible {
   font-size: var(--text-sm);
   margin-bottom: 16px;
   border: 1px solid var(--border-subtle);
+}
+
+.banner-ok {
+  background: var(--status-ok-bg);
+  border-color: rgba(52, 211, 153, 0.28);
+  color: #d1fae5;
 }
 
 .banner-err {
