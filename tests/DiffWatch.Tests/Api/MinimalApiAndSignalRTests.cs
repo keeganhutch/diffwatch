@@ -38,7 +38,7 @@ public sealed class MinimalApiAndSignalRTests(PostgresDatabaseFixture dbFixture)
         return await ApiTestHost.StartAsync(dbFixture.DbContextFactory, Ct);
     }
 
-    private static CreateWatchRequest ValidBoxWatch() => new()
+    private static WatchWriteRequest ValidBoxWatch() => new()
     {
         Name = "Pricing Box",
         Url = "https://example.com/pricing",
@@ -53,7 +53,7 @@ public sealed class MinimalApiAndSignalRTests(PostgresDatabaseFixture dbFixture)
         Enabled = true
     };
 
-    private static UpdateWatchRequest ToUpdateRequest(WatchDetailDto w) => new()
+    private static WatchWriteRequest ToWriteRequest(WatchDetailDto w) => new()
     {
         Name = w.Name,
         Url = w.Url,
@@ -71,7 +71,7 @@ public sealed class MinimalApiAndSignalRTests(PostgresDatabaseFixture dbFixture)
         RecipientEmailOverride = w.RecipientEmailOverride
     };
 
-    private static async Task<WatchDetailDto> CreateWatchAsync(ApiTestHost host, CreateWatchRequest? req = null)
+    private static async Task<WatchDetailDto> CreateWatchAsync(ApiTestHost host, WatchWriteRequest? req = null)
     {
         var resp = await host.Client.PostAsJsonAsync("/api/watches", req ?? ValidBoxWatch(), Ct);
         Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
@@ -197,14 +197,14 @@ public sealed class MinimalApiAndSignalRTests(PostgresDatabaseFixture dbFixture)
         var before = (await host.Client.GetFromJsonAsync<WatchDetailDto>($"/api/watches/{watch.Id:D}", Ct))!;
         var renamed = (await (await host.Client.PutAsJsonAsync(
                 $"/api/watches/{watch.Id:D}",
-                ToUpdateRequest(before) with { Name = "Renamed", IntervalMinutes = 15 }, Ct))
+                ToWriteRequest(before) with { Name = "Renamed", IntervalMinutes = 15 }, Ct))
             .Content.ReadFromJsonAsync<WatchDetailDto>(Ct))!;
         Assert.Equal(before.BaselineRunId, renamed.BaselineRunId);
         Assert.Null(renamed.ManualTriggerRequestedAt);
 
         var urlChanged = (await (await host.Client.PutAsJsonAsync(
                 $"/api/watches/{watch.Id:D}",
-                ToUpdateRequest(renamed) with { Url = "https://example.com/v2" }, Ct))
+                ToWriteRequest(renamed) with { Url = "https://example.com/v2" }, Ct))
             .Content.ReadFromJsonAsync<WatchDetailDto>(Ct))!;
         Assert.Null(urlChanged.BaselineRunId);
         Assert.NotNull(urlChanged.ManualTriggerRequestedAt);
@@ -212,7 +212,7 @@ public sealed class MinimalApiAndSignalRTests(PostgresDatabaseFixture dbFixture)
         await SeedBaselineAsync(watch.Id);
         var cropChanged = (await (await host.Client.PutAsJsonAsync(
                 $"/api/watches/{watch.Id:D}",
-                ToUpdateRequest(urlChanged) with { CropW = 350 }, Ct))
+                ToWriteRequest(urlChanged) with { CropW = 350 }, Ct))
             .Content.ReadFromJsonAsync<WatchDetailDto>(Ct))!;
         Assert.Null(cropChanged.BaselineRunId);
         Assert.NotNull(cropChanged.ManualTriggerRequestedAt);
@@ -270,8 +270,12 @@ public sealed class MinimalApiAndSignalRTests(PostgresDatabaseFixture dbFixture)
     {
         await using var host = await CreateHostAsync();
         var watchId = Guid.NewGuid();
-        var relPath = await host.SnapshotStore.ExecuteWithSnapshotSafetyAsync(
-            (tx, ct) => tx.SaveSnapshotAsync(watchId, Guid.NewGuid(), SamplePng, ct), Ct);
+        string relPath;
+        using (var batch = host.SnapshotStore.BeginWriteBatch())
+        {
+            relPath = await batch.SaveSnapshotAsync(watchId, Guid.NewGuid(), SamplePng, Ct);
+            batch.Keep();
+        }
 
         var ok = await host.Client.GetAsync($"/api/artifacts/{relPath}", Ct);
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
@@ -355,6 +359,8 @@ public sealed class MinimalApiAndSignalRTests(PostgresDatabaseFixture dbFixture)
             builder.Services.AddProblemDetails();
             builder.Services.AddSignalR();
             builder.Services.AddSingleton(dbFactory);
+            builder.Services.AddScoped(sp =>
+                sp.GetRequiredService<IDbContextFactory<DiffWatchDbContext>>().CreateDbContext());
             builder.Services.AddSingleton<IPageCaptureService>(captureService);
             builder.Services.AddSingleton<IEmailSender>(emailSender);
             builder.Services.AddSingleton(Options.Create(new RuntimeOptions { SnapshotStoragePath = tempRoot, MinIntervalMinutes = 5 }));

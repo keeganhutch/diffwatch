@@ -12,13 +12,13 @@ public static class PreviewEndpoints
         var group = app.MapGroup("/api/preview");
 
         group.MapPost("/", CapturePreviewAsync);
-        group.MapGet("/{id:guid}", GetPreviewAsync);
+        group.MapGet("/{id:guid}", GetPreview);
         group.MapPost("/test-selector", TestSelectorAsync);
 
         return app;
     }
 
-    private static Task<IResult> CapturePreviewAsync(
+    private static async Task<IResult> CapturePreviewAsync(
         CreatePreviewRequest request,
         IPageCaptureService captureService,
         IPreviewCache previewCache,
@@ -30,10 +30,10 @@ public static class PreviewEndpoints
 
         if (errors.Count > 0)
         {
-            return Task.FromResult(Results.ValidationProblem(errors.ToDictionary(k => k.Key, k => k.Value.ToArray())));
+            return Results.ValidationProblem(errors.ToDictionary(k => k.Key, k => k.Value.ToArray()));
         }
 
-        return ExecuteCaptureAsync(async () =>
+        try
         {
             var result = await captureService.CapturePreviewAsync(
                 request.Url.Trim(),
@@ -46,21 +46,30 @@ public static class PreviewEndpoints
                 result.ViewportWidth,
                 result.CapturedHeight,
                 result.FullPageHeight));
-        }, "Invalid preview request.", "Preview capture timed out.", ct);
+        }
+        catch (Exception ex)
+        {
+            var error = TryMapCaptureError(ex, "Invalid preview request.", "Preview capture timed out.", ct);
+            if (error is not null)
+            {
+                return error;
+            }
+
+            throw;
+        }
     }
 
-    private static async Task<IResult> GetPreviewAsync(
+    private static IResult GetPreview(
         Guid id,
-        IPreviewCache previewCache,
-        CancellationToken ct)
+        IPreviewCache previewCache)
     {
-        var stream = await previewCache.TryOpenReadAsync(id, ct);
+        var stream = previewCache.TryOpenRead(id);
         return stream is null
             ? Results.NotFound()
             : Results.File(stream, "image/png");
     }
 
-    private static Task<IResult> TestSelectorAsync(
+    private static async Task<IResult> TestSelectorAsync(
         TestSelectorRequest request,
         IPageCaptureService captureService,
         IPreviewCache previewCache,
@@ -73,10 +82,10 @@ public static class PreviewEndpoints
 
         if (errors.Count > 0)
         {
-            return Task.FromResult(Results.ValidationProblem(errors.ToDictionary(k => k.Key, k => k.Value.ToArray())));
+            return Results.ValidationProblem(errors.ToDictionary(k => k.Key, k => k.Value.ToArray()));
         }
 
-        return ExecuteCaptureAsync(async () =>
+        try
         {
             var result = await captureService.TestSelectorAsync(
                 request.Url.Trim(),
@@ -91,54 +100,66 @@ public static class PreviewEndpoints
                 result.ExtractedText,
                 result.ImageWidth,
                 result.ImageHeight));
-        }, "Invalid selector request.", "Selector preview timed out.", ct);
+        }
+        catch (Exception ex)
+        {
+            var error = TryMapCaptureError(ex, "Invalid selector request.", "Selector preview timed out.", ct);
+            if (error is not null)
+            {
+                return error;
+            }
+
+            throw;
+        }
     }
 
     // maps Playwright capture exceptions consistently across preview and selector endpoints
-    private static async Task<IResult> ExecuteCaptureAsync(
-        Func<Task<IResult>> action,
+    private static IResult? TryMapCaptureError(
+        Exception ex,
         string badRequestTitle,
         string timeoutTitle,
         CancellationToken ct)
     {
-        try
-        {
-            return await action();
-        }
-        catch (CaptureElementNotFoundException ex)
+        if (ex is CaptureElementNotFoundException)
         {
             return Results.Problem(
                 title: "Element not found.",
                 detail: ex.Message,
                 statusCode: StatusCodes.Status422UnprocessableEntity);
         }
-        catch (ArgumentException ex)
+
+        if (ex is ArgumentException)
         {
             return Results.Problem(
                 title: badRequestTitle,
                 detail: ex.Message,
                 statusCode: StatusCodes.Status400BadRequest);
         }
-        catch (TimeoutException ex)
+
+        if (ex is TimeoutException)
         {
             return Results.Problem(
                 title: timeoutTitle,
                 detail: ex.Message,
                 statusCode: StatusCodes.Status504GatewayTimeout);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+
+        if (ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
             return Results.Problem(
                 title: timeoutTitle,
                 detail: "The capture exceeded the configured timeout.",
                 statusCode: StatusCodes.Status504GatewayTimeout);
         }
-        catch (PlaywrightException ex)
+
+        if (ex is PlaywrightException)
         {
             return Results.Problem(
                 title: "Browser capture failed.",
                 detail: ex.Message,
                 statusCode: StatusCodes.Status502BadGateway);
         }
+
+        return null;
     }
 }

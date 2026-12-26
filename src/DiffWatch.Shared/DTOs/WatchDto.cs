@@ -47,7 +47,7 @@ public sealed record WatchDetailDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
-public abstract record WatchWriteRequest
+public sealed record WatchWriteRequest
 {
     public string Name { get; init; } = string.Empty;
     public string Url { get; init; } = string.Empty;
@@ -64,7 +64,3 @@ public abstract record WatchWriteRequest
     public string? AiPrompt { get; init; }
     public string? RecipientEmailOverride { get; init; }
 }
-
-public sealed record CreateWatchRequest : WatchWriteRequest;
-
-public sealed record UpdateWatchRequest : WatchWriteRequest;

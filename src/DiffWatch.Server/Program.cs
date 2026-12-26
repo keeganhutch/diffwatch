@@ -19,6 +19,9 @@ builder.Services.AddDbContextFactory<DiffWatchDbContext>((sp, options) =>
     var dbOptions = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;
     options.UseNpgsql(dbOptions.Default);
 });
+// register a scoped DbContext so HTTP endpoints can inject it directly
+builder.Services.AddScoped(sp =>
+    sp.GetRequiredService<IDbContextFactory<DiffWatchDbContext>>().CreateDbContext());
 builder.Services.AddSingleton<IWorkerLeaseStore, WorkerLeaseStore>();
 builder.Services.AddHostedService<DatabaseMigrationHostedService>();
 builder.Services.AddSignalR();
@@ -31,11 +34,10 @@ if (app.Environment.IsDevelopment())
 app.MapStaticAssets();
 
 // initial healthcheck to check if app setup correctly
-app.MapGet("/api/health", async (IDbContextFactory<DiffWatchDbContext> dbFactory, CancellationToken ct) =>
+app.MapGet("/api/health", async (DiffWatchDbContext db, CancellationToken ct) =>
 {
     try
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var connected = await db.Database.CanConnectAsync(ct);
         if (connected)
         {
@@ -61,5 +63,3 @@ app.MapHub<WatchUpdatesHub>(WatchUpdateEventNames.HubPath);
 app.MapFallbackToFile("index.html");
 
 await app.RunAsync();
-
-public partial class Program;

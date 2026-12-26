@@ -111,52 +111,77 @@ public sealed class PlaywrightBrowserManager : IBrowserSessionManager
         }
 
         var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(_defaultTimeoutSeconds);
-
-        // wait for a free browser slot (aborts if the caller cancels or the manager is disposed)
-        using var gateWaitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
-        await _concurrencyGate.WaitAsync(gateWaitCts.Token);
+        await WaitForSlotAsync(cancellationToken);
 
         try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-
-            using var timeoutCts = new CancellationTokenSource(effectiveTimeout);
-            using var checkCts = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
-                timeoutCts.Token,
-                _disposeCts.Token);
-            var checkToken = checkCts.Token;
-
-            var context = await CreateContextWithRecoveryAsync(contextOptions, checkToken);
-
-            // pad Playwright's own timeout by 1s so timeoutCts fires first with a clean OperationCanceledException
-            var playwrightTimeoutMs = (float)Math.Clamp(effectiveTimeout.TotalMilliseconds + 1000d, 1, int.MaxValue);
-            context.SetDefaultTimeout(playwrightTimeoutMs);
-            context.SetDefaultNavigationTimeout(playwrightTimeoutMs);
-
-            // close the context immediately on timeout/cancel so stuck Playwright calls abort right away
-            await using var cancelAbort = checkToken.Register(() => _ = CloseContextSafelyAsync(context));
-
-            try
-            {
-                return await operation(context, checkToken);
-            }
-            catch (Exception ex) when (checkToken.IsCancellationRequested && ex is not OperationCanceledException)
-            {
-                var message = timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested && !_disposed
-                    ? $"Playwright browser check timed out after {effectiveTimeout.TotalSeconds:0.##}s."
-                    : "Playwright browser check was cancelled.";
-                throw new OperationCanceledException(message, ex, checkToken);
-            }
-            finally
-            {
-                await CloseContextSafelyAsync(context);
-            }
+            return await RunInContextWithTimeoutAsync(operation, contextOptions, effectiveTimeout, cancellationToken);
         }
         finally
         {
             _concurrencyGate.Release();
         }
+    }
+
+    // waits for a free browser slot, aborting if the caller cancels or the manager is disposed
+    private async Task WaitForSlotAsync(CancellationToken cancellationToken)
+    {
+        using var gateWaitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+        await _concurrencyGate.WaitAsync(gateWaitCts.Token);
+    }
+
+    // opens a fresh context with a linked timeout token that force-closes the context if canceled
+    private async Task<T> RunInContextWithTimeoutAsync<T>(
+        Func<IBrowserContext, CancellationToken, Task<T>> operation,
+        BrowserNewContextOptions? contextOptions,
+        TimeSpan effectiveTimeout,
+        CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        using var timeoutCts = new CancellationTokenSource(effectiveTimeout);
+        using var checkCts = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            timeoutCts.Token,
+            _disposeCts.Token);
+        var checkToken = checkCts.Token;
+
+        var context = await CreateContextWithRecoveryAsync(contextOptions, checkToken);
+
+        // pad Playwright's own timeout by 1s so timeoutCts fires first with a clean OperationCanceledException
+        var playwrightTimeoutMs = (float)Math.Clamp(effectiveTimeout.TotalMilliseconds + 1000d, 1, int.MaxValue);
+        context.SetDefaultTimeout(playwrightTimeoutMs);
+        context.SetDefaultNavigationTimeout(playwrightTimeoutMs);
+
+        // Playwright doesn't take CancellationTokens on most calls, so close the context to abort stuck work
+        await using var cancelAbort = checkToken.Register(() => _ = CloseContextSafelyAsync(context));
+
+        try
+        {
+            return await operation(context, checkToken);
+        }
+        catch (Exception ex) when (checkToken.IsCancellationRequested && ex is not OperationCanceledException)
+        {
+            throw CreateCancellationException(ex, effectiveTimeout, timeoutCts.IsCancellationRequested, cancellationToken, checkToken);
+        }
+        finally
+        {
+            await CloseContextSafelyAsync(context);
+        }
+    }
+
+    private OperationCanceledException CreateCancellationException(
+        Exception innerException,
+        TimeSpan effectiveTimeout,
+        bool timedOut,
+        CancellationToken callerToken,
+        CancellationToken checkToken)
+    {
+        var message = timedOut && !callerToken.IsCancellationRequested && !_disposed
+            ? $"Playwright browser check timed out after {effectiveTimeout.TotalSeconds:0.##}s."
+            : "Playwright browser check was cancelled.";
+
+        return new OperationCanceledException(message, innerException, checkToken);
     }
 
     // creates a fresh ephemeral context, recreating Chromium once if the browser died mid-handoff

@@ -21,7 +21,7 @@ public static class RunEndpoints
         Guid id,
         int? limit,
         int? offset,
-        IDbContextFactory<DiffWatchDbContext> dbFactory,
+        DiffWatchDbContext db,
         CancellationToken ct)
     {
         var effectiveLimit = limit ?? DefaultLimit;
@@ -43,7 +43,6 @@ public static class RunEndpoints
             return Results.ValidationProblem(errors);
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var watchExists = await db.Watches.AsNoTracking().AnyAsync(w => w.Id == id, ct);
         if (!watchExists)
         {
@@ -64,10 +63,9 @@ public static class RunEndpoints
 
     private static async Task<IResult> GetRunAsync(
         Guid id,
-        IDbContextFactory<DiffWatchDbContext> dbFactory,
+        DiffWatchDbContext db,
         CancellationToken ct)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var run = await db.CheckRuns
             .AsNoTracking()
             .SingleOrDefaultAsync(r => r.Id == id, ct);

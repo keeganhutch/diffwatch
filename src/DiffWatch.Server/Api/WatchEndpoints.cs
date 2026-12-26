@@ -22,42 +22,20 @@ public static class WatchEndpoints
         group.MapPut("/{id:guid}", UpdateWatchAsync);
         group.MapDelete("/{id:guid}", DeleteWatchAsync);
 
-        MapWatchAction(group, "/{id:guid}/check-now", "check_queued", (w, now) => w.ManualTriggerRequestedAt = now);
-        MapWatchAction(group, "/{id:guid}/pause", "paused", (w, _) => w.Enabled = false);
-        MapWatchAction(group, "/{id:guid}/resume", "resumed", (w, now) =>
-        {
-            w.Enabled = true;
-            w.ConsecutiveFailures = 0;
-            if (w.NextRunAt > now)
-            {
-                w.NextRunAt = now;
-            }
-        });
-        MapWatchAction(group, "/{id:guid}/reset-baseline", "baseline_reset", ResetBaseline);
+        group.MapPost("/{id:guid}/check-now", CheckNowAsync);
+        group.MapPost("/{id:guid}/pause", PauseWatchAsync);
+        group.MapPost("/{id:guid}/resume", ResumeWatchAsync);
+        group.MapPost("/{id:guid}/reset-baseline", ResetBaselineAsync);
 
         return app;
     }
 
-    private static void MapWatchAction(
-        RouteGroupBuilder group,
-        string pattern,
-        string reason,
-        Action<Watch, DateTimeOffset> mutate) =>
-        group.MapPost(pattern, (
-            Guid id,
-            IDbContextFactory<DiffWatchDbContext> dbFactory,
-            TimeProvider timeProvider,
-            IHubContext<WatchUpdatesHub, IWatchUpdatesClient> hubContext,
-            CancellationToken ct) =>
-            MutateWatchAsync(id, reason, mutate, dbFactory, timeProvider, hubContext, ct));
-
     private static async Task<IResult> ListWatchesAsync(
-        IDbContextFactory<DiffWatchDbContext> dbFactory,
+        DiffWatchDbContext db,
         TimeProvider timeProvider,
         CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow();
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var items = await db.Watches
             .AsNoTracking()
@@ -78,12 +56,11 @@ public static class WatchEndpoints
 
     private static async Task<IResult> GetWatchAsync(
         Guid id,
-        IDbContextFactory<DiffWatchDbContext> dbFactory,
+        DiffWatchDbContext db,
         TimeProvider timeProvider,
         CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow();
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var watch = await db.Watches
             .AsNoTracking()
@@ -95,8 +72,8 @@ public static class WatchEndpoints
     }
 
     private static async Task<IResult> CreateWatchAsync(
-        CreateWatchRequest request,
-        IDbContextFactory<DiffWatchDbContext> dbFactory,
+        WatchWriteRequest request,
+        DiffWatchDbContext db,
         IOptions<RuntimeOptions> runtimeOptions,
         TimeProvider timeProvider,
         IHubContext<WatchUpdatesHub, IWatchUpdatesClient> hubContext,
@@ -119,7 +96,6 @@ public static class WatchEndpoints
         ApplyRequest(watch, request);
         ResetBaseline(watch, now);
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
         db.Watches.Add(watch);
         await db.SaveChangesAsync(ct);
 
@@ -129,8 +105,8 @@ public static class WatchEndpoints
 
     private static async Task<IResult> UpdateWatchAsync(
         Guid id,
-        UpdateWatchRequest request,
-        IDbContextFactory<DiffWatchDbContext> dbFactory,
+        WatchWriteRequest request,
+        DiffWatchDbContext db,
         IOptions<RuntimeOptions> runtimeOptions,
         TimeProvider timeProvider,
         IHubContext<WatchUpdatesHub, IWatchUpdatesClient> hubContext,
@@ -142,7 +118,6 @@ public static class WatchEndpoints
             return Results.ValidationProblem(validationErrors);
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var watch = await db.Watches.SingleOrDefaultAsync(w => w.Id == id, ct);
         if (watch is null)
         {
@@ -167,7 +142,6 @@ public static class WatchEndpoints
 
         var now = timeProvider.GetUtcNow();
         ApplyRequest(watch, request);
-        watch.UpdatedAt = now;
 
         var maxNextRunAt = now.AddMinutes(request.IntervalMinutes);
         if (watch.NextRunAt > maxNextRunAt)
@@ -180,23 +154,18 @@ public static class WatchEndpoints
             ResetBaseline(watch, now);
         }
 
-        await db.SaveChangesAsync(ct);
-
-        var latestRun = await LoadLatestRunAsync(db, watch.Id, ct);
-        await BroadcastWatchUpdatedAsync(hubContext, watch, latestRun, "updated", now);
-        return Results.Ok(EndpointMappings.ToDetailDto(watch, now));
+        return await SaveAndBroadcastAsync(db, watch, "updated", now, hubContext, ct);
     }
 
     private static async Task<IResult> DeleteWatchAsync(
         Guid id,
-        IDbContextFactory<DiffWatchDbContext> dbFactory,
+        DiffWatchDbContext db,
         ISnapshotStore snapshotStore,
         TimeProvider timeProvider,
         IHubContext<WatchUpdatesHub, IWatchUpdatesClient> hubContext,
         ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var watch = await db.Watches.SingleOrDefaultAsync(w => w.Id == id, ct);
         if (watch is null)
         {
@@ -237,9 +206,9 @@ public static class WatchEndpoints
         {
             try
             {
-                await snapshotStore.DeleteIfExistsAsync(relativePath, ct);
+                snapshotStore.DeleteIfExists(relativePath);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
                 logger.LogWarning(ex, "Failed to delete artifact '{RelativePath}' while deleting watch {WatchId}.", relativePath, id);
             }
@@ -249,16 +218,13 @@ public static class WatchEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> MutateWatchAsync(
+    private static async Task<IResult> CheckNowAsync(
         Guid id,
-        string reason,
-        Action<Watch, DateTimeOffset> mutate,
-        IDbContextFactory<DiffWatchDbContext> dbFactory,
+        DiffWatchDbContext db,
         TimeProvider timeProvider,
         IHubContext<WatchUpdatesHub, IWatchUpdatesClient> hubContext,
         CancellationToken ct)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var watch = await db.Watches.SingleOrDefaultAsync(w => w.Id == id, ct);
         if (watch is null)
         {
@@ -266,7 +232,78 @@ public static class WatchEndpoints
         }
 
         var now = timeProvider.GetUtcNow();
-        mutate(watch, now);
+        watch.ManualTriggerRequestedAt = now;
+        return await SaveAndBroadcastAsync(db, watch, "check_queued", now, hubContext, ct);
+    }
+
+    private static async Task<IResult> PauseWatchAsync(
+        Guid id,
+        DiffWatchDbContext db,
+        TimeProvider timeProvider,
+        IHubContext<WatchUpdatesHub, IWatchUpdatesClient> hubContext,
+        CancellationToken ct)
+    {
+        var watch = await db.Watches.SingleOrDefaultAsync(w => w.Id == id, ct);
+        if (watch is null)
+        {
+            return Results.NotFound();
+        }
+
+        var now = timeProvider.GetUtcNow();
+        watch.Enabled = false;
+        return await SaveAndBroadcastAsync(db, watch, "paused", now, hubContext, ct);
+    }
+
+    private static async Task<IResult> ResumeWatchAsync(
+        Guid id,
+        DiffWatchDbContext db,
+        TimeProvider timeProvider,
+        IHubContext<WatchUpdatesHub, IWatchUpdatesClient> hubContext,
+        CancellationToken ct)
+    {
+        var watch = await db.Watches.SingleOrDefaultAsync(w => w.Id == id, ct);
+        if (watch is null)
+        {
+            return Results.NotFound();
+        }
+
+        var now = timeProvider.GetUtcNow();
+        watch.Enabled = true;
+        watch.ConsecutiveFailures = 0;
+        if (watch.NextRunAt > now)
+        {
+            watch.NextRunAt = now;
+        }
+
+        return await SaveAndBroadcastAsync(db, watch, "resumed", now, hubContext, ct);
+    }
+
+    private static async Task<IResult> ResetBaselineAsync(
+        Guid id,
+        DiffWatchDbContext db,
+        TimeProvider timeProvider,
+        IHubContext<WatchUpdatesHub, IWatchUpdatesClient> hubContext,
+        CancellationToken ct)
+    {
+        var watch = await db.Watches.SingleOrDefaultAsync(w => w.Id == id, ct);
+        if (watch is null)
+        {
+            return Results.NotFound();
+        }
+
+        var now = timeProvider.GetUtcNow();
+        ResetBaseline(watch, now);
+        return await SaveAndBroadcastAsync(db, watch, "baseline_reset", now, hubContext, ct);
+    }
+
+    private static async Task<IResult> SaveAndBroadcastAsync(
+        DiffWatchDbContext db,
+        Watch watch,
+        string reason,
+        DateTimeOffset now,
+        IHubContext<WatchUpdatesHub, IWatchUpdatesClient> hubContext,
+        CancellationToken ct)
+    {
         watch.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
 

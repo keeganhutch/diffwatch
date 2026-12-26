@@ -58,7 +58,7 @@ public sealed class WorkerLeaseStore(IDbContextFactory<DiffWatchDbContext> dbFac
         """;
 
     // locks and returns the next watch ID ready to check, or null if none are due
-    public async Task<Guid?> ClaimNextDueWatchAsync(
+    public Task<Guid?> ClaimNextDueWatchAsync(
         string workerId,
         TimeSpan leaseDuration,
         DateTimeOffset now,
@@ -66,28 +66,36 @@ public sealed class WorkerLeaseStore(IDbContextFactory<DiffWatchDbContext> dbFac
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workerId);
 
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var connection = db.Database.GetDbConnection();
-        if (connection.State != ConnectionState.Open)
-        {
-            await connection.OpenAsync(cancellationToken);
-        }
+        NpgsqlParameter[] parameters =
+        [
+            new NpgsqlParameter("workerId", workerId),
+            new NpgsqlParameter("leaseExpiresAt", now.Add(leaseDuration)),
+            new NpgsqlParameter("now", now)
+        ];
 
-        await using var command = connection.CreateCommand();
-        command.CommandText = ClaimWatchSql;
-        command.Parameters.Add(new NpgsqlParameter("workerId", workerId));
-        command.Parameters.Add(new NpgsqlParameter("leaseExpiresAt", now.Add(leaseDuration)));
-        command.Parameters.Add(new NpgsqlParameter("now", now));
-
-        var result = await command.ExecuteScalarAsync(cancellationToken);
-        return result is Guid id ? id : null;
+        return ExecuteClaimScalarAsync(ClaimWatchSql, parameters, cancellationToken);
     }
 
     // locks and returns the next pending alert ID ready to send, or null if none are due
-    public async Task<Guid?> ClaimNextDueAlertAsync(
+    public Task<Guid?> ClaimNextDueAlertAsync(
         TimeSpan lockDuration,
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
+    {
+        NpgsqlParameter[] parameters =
+        [
+            new NpgsqlParameter("nextAttemptAt", now.Add(lockDuration)),
+            new NpgsqlParameter("now", now)
+        ];
+
+        return ExecuteClaimScalarAsync(ClaimAlertSql, parameters, cancellationToken);
+    }
+
+    // runs a single parameterized claim query and returns the claimed row ID (or null)
+    private async Task<Guid?> ExecuteClaimScalarAsync(
+        string sql,
+        NpgsqlParameter[] parameters,
+        CancellationToken cancellationToken)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var connection = db.Database.GetDbConnection();
@@ -97,9 +105,11 @@ public sealed class WorkerLeaseStore(IDbContextFactory<DiffWatchDbContext> dbFac
         }
 
         await using var command = connection.CreateCommand();
-        command.CommandText = ClaimAlertSql;
-        command.Parameters.Add(new NpgsqlParameter("nextAttemptAt", now.Add(lockDuration)));
-        command.Parameters.Add(new NpgsqlParameter("now", now));
+        command.CommandText = sql;
+        foreach (var parameter in parameters)
+        {
+            command.Parameters.Add(parameter);
+        }
 
         var result = await command.ExecuteScalarAsync(cancellationToken);
         return result is Guid id ? id : null;
