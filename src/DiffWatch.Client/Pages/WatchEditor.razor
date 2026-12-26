@@ -1,0 +1,359 @@
+@page "/watches/new"
+@page "/watches/{Id:guid}/edit"
+
+<PageTitle>@(IsEditMode ? "Edit watch" : "New watch") - DiffWatch</PageTitle>
+
+<section class="editor-root">
+    <div class="page-header">
+        <div>
+            <h1>@(IsEditMode ? "Edit watch" : "New watch")</h1>
+            <p class="editor-subtitle">Configure a target URL, select a monitoring region, and set your schedule.</p>
+        </div>
+        <div class="header-actions">
+            <a href="/" class="btn">&larr; Back</a>
+        </div>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="state-card">
+            <span class="spinner spinner-lg"></span>
+            <span>Loading watch...</span>
+        </div>
+    }
+    else if (_loadFailed)
+    {
+        <div class="banner banner-err" role="alert">
+            <span>@_errorMessage</span>
+            <a href="/" class="btn">Back to watches</a>
+        </div>
+    }
+    else
+    {
+        <form class="editor-stack" @onsubmit="SaveWatchAsync" @onsubmit:preventDefault="true">
+            @if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                <div class="banner banner-err" role="alert">
+                    <span>@_errorMessage</span>
+                    <button type="button" class="banner-dismiss" @onclick="() => _errorMessage = null">Dismiss</button>
+                </div>
+            }
+
+            @if (WillResetBaseline)
+            {
+                <div class="banner banner-warn" role="status">
+                    <span>Saving changes to URL, mode, crop box, or CSS selector resets the current baseline and queues a silent baseline run.</span>
+                </div>
+            }
+
+            <div class="panel">
+                <div class="panel-head">
+                    <h2>Target and basics</h2>
+                </div>
+
+                <div class="form-grid">
+                    <div>
+                        <label class="field-label" for="watch-name">Watch name</label>
+                        <input id="watch-name"
+                               type="text"
+                               class="@InputClass("name")"
+                               placeholder="e.g. Pricing - Pro tier"
+                               @bind="_name" />
+                        @if (GetError("name") is { } nameErr)
+                        {
+                            <p class="field-error">@nameErr</p>
+                        }
+                    </div>
+
+                    <div>
+                        <label class="field-label" for="settle-delay">Settle delay (ms)</label>
+                        <input id="settle-delay"
+                               type="number"
+                               min="0"
+                               max="30000"
+                               step="100"
+                               class="@InputClass("settleDelayMs", mono: true)"
+                               @bind="_settleDelayMs" />
+                        @if (GetError("settleDelayMs") is { } settleErr)
+                        {
+                            <p class="field-error">@settleErr</p>
+                        }
+                    </div>
+                </div>
+
+                <div>
+                    <label class="field-label" for="target-url">Target URL</label>
+                    <input id="target-url"
+                           type="url"
+                           class="@InputClass("url", mono: true)"
+                           placeholder="https://example.com/pricing"
+                           @bind="_url"
+                           @bind:event="oninput" />
+                    @if (GetError("url") is { } urlErr)
+                    {
+                        <p class="field-error">@urlErr</p>
+                    }
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-head">
+                    <h2>Targeting mode</h2>
+                    <div class="segmented">
+                        <button type="button"
+                                class="seg-btn @(_selectorMode == SelectorMode.Box ? "active" : null)"
+                                @onclick="() => _selectorMode = SelectorMode.Box">
+                            Bounding box
+                        </button>
+                        <button type="button"
+                                class="seg-btn @(_selectorMode == SelectorMode.Css ? "active" : null)"
+                                @onclick="() => _selectorMode = SelectorMode.Css">
+                            CSS selector
+                        </button>
+                    </div>
+                </div>
+
+                @if (_selectorMode == SelectorMode.Box)
+                {
+                    <div class="mode-section">
+                        <div class="toolbar">
+                            <button type="button"
+                                    class="btn btn-primary"
+                                    disabled="@_capturingPreview"
+                                    @onclick="CapturePreviewAsync">
+                                @if (_capturingPreview)
+                                {
+                                    <span class="spinner"></span>
+                                    <span>Capturing preview...</span>
+                                }
+                                else
+                                {
+                                    <span>Capture preview</span>
+                                }
+                            </button>
+
+                            <button type="button" class="btn" @onclick="SelectFullViewport">Full viewport</button>
+                            <button type="button" class="btn" @onclick="ClearCrop">Clear</button>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(_previewError))
+                        {
+                            <div class="banner banner-err inline-banner" role="alert">
+                                <span>@_previewError</span>
+                            </div>
+                        }
+
+                        @if (_preview is not null)
+                        {
+                            <BoundingBoxCropper ImageUrl="@_preview.ImageUrl"
+                                                NaturalWidth="@_preview.ViewportWidth"
+                                                NaturalHeight="@_preview.CapturedHeight"
+                                                FullPageHeight="@_preview.FullPageHeight"
+                                                @bind-CropX="_cropX"
+                                                @bind-CropY="_cropY"
+                                                @bind-CropW="_cropW"
+                                                @bind-CropH="_cropH" />
+                        }
+                        else if (IsEditMode && !string.IsNullOrWhiteSpace(_baselineSnapshotUrl))
+                        {
+                            <div class="baseline-preview">
+                                <span class="baseline-label">Current baseline snapshot (capture a fresh preview to re-crop):</span>
+                                <img src="@_baselineSnapshotUrl" alt="Current baseline snapshot" class="baseline-img" />
+                            </div>
+                        }
+
+                        <div class="coord-grid">
+                            <div>
+                                <label class="field-label" for="crop-x">Crop X (px)</label>
+                                <input id="crop-x" type="number" min="0" max="1279" class="@InputClass("cropX", mono: true)" @bind="_cropX" />
+                                @if (GetError("cropX") is { } errX)
+                                {
+                                    <p class="field-error">@errX</p>
+                                }
+                            </div>
+                            <div>
+                                <label class="field-label" for="crop-y">Crop Y (px)</label>
+                                <input id="crop-y" type="number" min="0" max="5999" class="@InputClass("cropY", mono: true)" @bind="_cropY" />
+                                @if (GetError("cropY") is { } errY)
+                                {
+                                    <p class="field-error">@errY</p>
+                                }
+                            </div>
+                            <div>
+                                <label class="field-label" for="crop-w">Width (px)</label>
+                                <input id="crop-w" type="number" min="1" max="1280" class="@InputClass("cropW", mono: true)" @bind="_cropW" />
+                                @if (GetError("cropW") is { } errW)
+                                {
+                                    <p class="field-error">@errW</p>
+                                }
+                            </div>
+                            <div>
+                                <label class="field-label" for="crop-h">Height (px)</label>
+                                <input id="crop-h" type="number" min="1" max="6000" class="@InputClass("cropH", mono: true)" @bind="_cropH" />
+                                @if (GetError("cropH") is { } errH)
+                                {
+                                    <p class="field-error">@errH</p>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="mode-section">
+                        <div class="selector-row">
+                            <div class="selector-input-wrap">
+                                <label class="field-label" for="css-selector">CSS selector</label>
+                                <input id="css-selector"
+                                       type="text"
+                                       class="@InputClass("cssSelector", mono: true)"
+                                       placeholder="e.g. main, #pricing-card, or .product-price"
+                                       @bind="_cssSelector"
+                                       @bind:event="oninput" />
+                                @if (GetError("cssSelector") is { } selErr)
+                                {
+                                    <p class="field-error">@selErr</p>
+                                }
+                            </div>
+
+                            <button type="button"
+                                    class="btn btn-primary"
+                                    disabled="@_testingSelector"
+                                    @onclick="TestSelectorAsync">
+                                @if (_testingSelector)
+                                {
+                                    <span class="spinner"></span>
+                                    <span>Testing...</span>
+                                }
+                                else
+                                {
+                                    <span>Test selector</span>
+                                }
+                            </button>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(_selectorError))
+                        {
+                            <div class="banner banner-err inline-banner" role="alert">
+                                <span>@_selectorError</span>
+                            </div>
+                        }
+
+                        @if (_selectorResult is not null)
+                        {
+                            <div class="selector-result">
+                                <div class="selector-result-meta">
+                                    @if (_selectorResult.MatchCount == 1)
+                                    {
+                                        <span class="pill pill-neutral">1 match</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="pill pill-warn">@_selectorResult.MatchCount matches (first captured)</span>
+                                    }
+                                    <span class="tabular selector-dims">@_selectorResult.ImageWidth x @_selectorResult.ImageHeight px</span>
+                                </div>
+
+                                <div class="selector-grid">
+                                    <div class="selector-pane">
+                                        <span class="field-label">Captured element</span>
+                                        <div class="element-stage">
+                                            <img src="@_selectorResult.ImageUrl" alt="Matched element preview" class="element-img" />
+                                        </div>
+                                    </div>
+                                    <div class="selector-pane">
+                                        <span class="field-label">Extracted text</span>
+                                        <pre class="extracted-text mono">@(string.IsNullOrWhiteSpace(_selectorResult.ExtractedText) ? "(no visible text extracted)" : _selectorResult.ExtractedText)</pre>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="panel">
+                <div class="panel-head">
+                    <h2>Schedule, diff and alerts</h2>
+                </div>
+
+                <div class="settings-grid">
+                    <div>
+                        <label class="field-label" for="interval-minutes">Interval (minutes)</label>
+                        <input id="interval-minutes"
+                               type="number"
+                               min="1"
+                               max="10080"
+                               class="@InputClass("intervalMinutes", mono: true)"
+                               @bind="_intervalMinutes" />
+                        @if (GetError("intervalMinutes") is { } intErr)
+                        {
+                            <p class="field-error">@intErr</p>
+                        }
+                    </div>
+
+                    <div>
+                        <label class="field-label" for="pixel-threshold">Pixel threshold (%)</label>
+                        <input id="pixel-threshold"
+                               type="number"
+                               min="0"
+                               max="100"
+                               step="0.05"
+                               class="@InputClass("pixelThresholdPercent", mono: true)"
+                               @bind="_pixelThresholdPercent" />
+                        @if (GetError("pixelThresholdPercent") is { } thrErr)
+                        {
+                            <p class="field-error">@thrErr</p>
+                        }
+                    </div>
+
+                    <div class="checkbox-slot">
+                        <label class="checkbox-label">
+                            <input type="checkbox" class="checkbox-input" @bind="_enabled" />
+                            <span>Enabled</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="extra-fields">
+                    <div>
+                        <label class="field-label" for="recipient-email">Recipient email override (optional)</label>
+                        <input id="recipient-email"
+                               type="email"
+                               class="@InputClass("recipientEmailOverride")"
+                               placeholder="Leave blank to use ALERT_EMAIL from .env"
+                               @bind="_recipientEmailOverride" />
+                        @if (GetError("recipientEmailOverride") is { } emailErr)
+                        {
+                            <p class="field-error">@emailErr</p>
+                        }
+                    </div>
+
+                    <div>
+                        <label class="field-label" for="ai-prompt">AI evaluation prompt (optional)</label>
+                        <textarea id="ai-prompt"
+                                  rows="3"
+                                  class="@TextareaClass("aiPrompt")"
+                                  placeholder="e.g. Only alert if the monthly price changes or an item goes back in stock."
+                                  @bind="_aiPrompt"></textarea>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-footer">
+                <a href="/" class="btn">Cancel</a>
+                <button type="submit" class="btn btn-primary" disabled="@_saving">
+                    @if (_saving)
+                    {
+                        <span class="spinner"></span>
+                        <span>Saving...</span>
+                    }
+                    else
+                    {
+                        <span>@(IsEditMode ? "Save watch" : "Create watch")</span>
+                    }
+                </button>
+            </div>
+        </form>
+    }
+</section>
