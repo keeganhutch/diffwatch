@@ -1,13 +1,69 @@
 ﻿@page "/"
-@inject DiffWatchApiClient ApiClient
+@implements IDisposable
 
 <PageTitle>DiffWatch</PageTitle>
 
+@if (_openMenuKey is not null)
+{
+    <div class="menu-backdrop" @onclick="CloseMenus"></div>
+}
+
 <section>
     <div class="page-header">
-        <h1>DiffWatch</h1>
-        <a href="/watches/new" class="btn btn-primary">+ New watch</a>
+        <div class="title-group">
+            <h1>DiffWatch</h1>
+            <div class="filter-tabs">
+                @foreach (var tab in FilterTabs)
+                {
+                    var isActive = _activeFilter == tab.Key;
+                    <button type="button"
+                            class="filter-tab @(isActive ? "active" : null)"
+                            @onclick="() => SetFilter(tab.Key)">
+                        <span>@tab.Label</span>
+                        <span class="filter-count">@GetFilterCount(tab.Key)</span>
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="header-actions">
+            <input class="search-input"
+                   type="search"
+                   placeholder="Search watches..."
+                   @bind="_searchQuery"
+                   @bind:event="oninput" />
+
+            <div class="menu-cell @(_openMenuKey == SettingsMenuKey ? "open" : null)">
+                <button type="button"
+                        class="btn-icon"
+                        title="Settings"
+                        @onclick="ToggleSettingsMenu">
+                    <SettingsIcon />
+                </button>
+                @if (_openMenuKey == SettingsMenuKey)
+                {
+                    <div class="menu-dropdown">
+                        <button type="button"
+                                class="menu-item"
+                                disabled="@_sendingTestEmail"
+                                @onclick="SendTestEmailAsync">
+                            @(_sendingTestEmail ? "Sending test email..." : "Send test email")
+                        </button>
+                    </div>
+                }
+            </div>
+
+            <a href="/watches/new" class="btn btn-primary">+ New watch</a>
+        </div>
     </div>
+
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <div class="banner banner-ok" role="status">
+            <span>@_successMessage</span>
+            <button type="button" class="banner-dismiss" @onclick="() => _successMessage = null">Dismiss</button>
+        </div>
+    }
 
     @if (!string.IsNullOrWhiteSpace(_errorMessage))
     {
@@ -28,103 +84,190 @@
     {
         <div class="state-card">
             <h2>No watches configured yet</h2>
-            <p>Add a URL to start monitoring visual and text changes.</p>
+            <p>Add a URL, capture a preview to crop a region (or target a CSS selector), and start monitoring changes automatically.</p>
             <a href="/watches/new" class="btn btn-primary">+ Create your first watch</a>
         </div>
     }
     else
     {
+        var attentionWatches = GetNeedsAttentionWatches();
+        var otherWatches = GetOtherWatches();
+
         <div class="table-wrap">
-            @foreach (var watch in _watches)
+            @if (attentionWatches.Count == 0 && otherWatches.Count == 0)
             {
-                <div @key="watch.Id" class="watch-row">
-                    <div class="watch-main">
-                        <span class="@GetDotClass(watch)"></span>
-                        <div class="watch-meta">
-                            <span class="watch-name">@watch.Name</span>
-                            <span class="watch-url">@watch.Url</span>
-                        </div>
-                    </div>
+                <div class="empty-filtered">No watches match your search or filter.</div>
+            }
+            else
+            {
+                @if (attentionWatches.Count > 0)
+                {
+                    @RenderSectionHeader("Needs attention", attentionWatches.Count, _attentionCollapsed, () => _attentionCollapsed = !_attentionCollapsed, attention: true)
+                    @if (!_attentionCollapsed)
+                    {
+                        @foreach (var watch in attentionWatches)
+                        {
+                            @RenderWatchRow(watch)
+                        }
+                    }
+                }
 
-                    <div>
-                        <span class="@GetStatusPillClass(watch)">@FormatStatus(watch)</span>
-                    </div>
-
-                    <div class="sched">
-                        @if (watch.IsAutoPaused)
+                @if (otherWatches.Count > 0)
+                {
+                    @RenderSectionHeader("Other watches", otherWatches.Count, _otherCollapsed, () => _otherCollapsed = !_otherCollapsed)
+                    @if (!_otherCollapsed)
+                    {
+                        @foreach (var watch in otherWatches)
                         {
-                            <span>Auto-paused</span>
+                            @RenderWatchRow(watch)
                         }
-                        else if (!watch.Enabled)
-                        {
-                            <span>Paused</span>
-                        }
-                        else
-                        {
-                            <span>Every @($"{watch.IntervalMinutes}m")</span>
-                        }
-                    </div>
-                </div>
+                    }
+                }
             }
         </div>
     }
 </section>
 
 @code {
-    private readonly List<WatchSummaryDto> _watches = [];
-    private bool _loading = true;
-    private string? _errorMessage;
-
-    protected override async Task OnInitializedAsync()
+    private RenderFragment RenderSectionHeader(string title, int count, bool collapsed, Action toggle, bool attention = false) => __builder =>
     {
-        try
-        {
-            var items = await ApiClient.GetWatchesAsync();
-            _watches.Clear();
-            _watches.AddRange(items);
-        }
-        catch (Exception ex)
-        {
-            _errorMessage = $"Failed to load watches: {ex.Message}";
-        }
-        finally
-        {
-            _loading = false;
-        }
-    }
-
-    private static string GetDotClass(WatchSummaryDto watch)
-    {
-        if (watch.IsRunning)
-        {
-            return "dot dot-running";
-        }
-
-        if (watch.IsAutoPaused || watch.LatestRunStatus == CheckRunStatus.Failed)
-        {
-            return "dot dot-err";
-        }
-
-        return watch.LatestRunStatus == CheckRunStatus.Changed
-            ? "dot dot-warn"
-            : "dot dot-neutral";
-    }
-
-    private static string GetStatusPillClass(WatchSummaryDto watch) => watch.LatestRunStatus switch
-    {
-        CheckRunStatus.Failed => "pill pill-err tabular",
-        CheckRunStatus.Changed => "pill pill-warn tabular",
-        CheckRunStatus.ChangedFiltered => "pill pill-filtered tabular",
-        _ => "pill pill-neutral tabular"
+        <div class="section-row @(attention ? "attention" : null)">
+            <div class="section-title-group">
+                <span>@title</span>
+                <span class="section-count">@count</span>
+            </div>
+            <button type="button"
+                    class="section-toggle @(collapsed ? "collapsed" : null)"
+                    @onclick="toggle">
+                <span class="chevron"><ChevronDownIcon /></span>
+            </button>
+        </div>
     };
 
-    private static string FormatStatus(WatchSummaryDto watch) => watch.LatestRunStatus switch
+    private RenderFragment RenderWatchRow(WatchSummaryDto watch) => __builder =>
     {
-        CheckRunStatus.Failed => "Failed",
-        CheckRunStatus.Changed => "Changed",
-        CheckRunStatus.Unchanged => "Unchanged",
-        CheckRunStatus.ChangedFiltered => "Filtered",
-        CheckRunStatus.Baseline => "Baseline",
-        _ => "Pending"
+        var menuKey = watch.Id.ToString("D");
+        var isMenuOpen = _openMenuKey == menuKey;
+        var isBusy = _busyWatchIds.Contains(watch.Id);
+        var isQueued = _queuedFeedbackIds.Contains(watch.Id);
+        var isConfirmingDelete = _pendingDeleteId == watch.Id;
+
+        <div @key="watch.Id"
+             class="watch-row @(isMenuOpen ? "menu-open" : null)"
+             @onclick="() => NavigateToHistory(watch.Id)">
+            <div class="watch-main">
+                <span class="@GetDotClass(watch)"></span>
+                <div class="watch-meta">
+                    <span class="watch-name">@watch.Name</span>
+                    <span class="watch-url">@watch.Url</span>
+                    @if (!string.IsNullOrWhiteSpace(watch.LatestErrorMessage))
+                    {
+                        <p class="watch-note err">@watch.LatestErrorMessage</p>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(watch.LatestAiSummary))
+                    {
+                        <p class="watch-note"><span class="watch-note-prefix">AI:</span> @watch.LatestAiSummary</p>
+                    }
+                </div>
+            </div>
+
+            <div>
+                <span class="@GetStatusPillClass(watch)">@FormatStatusPill(watch)</span>
+            </div>
+
+            <div class="sched">
+                @if (watch.IsAutoPaused)
+                {
+                    <span class="sched-state-err">Auto-paused</span>
+                    <div class="sub">@watch.ConsecutiveFailures @(watch.ConsecutiveFailures == 1 ? "failure" : "failures") · @FormatTimestamp(watch.LatestRunAt)</div>
+                }
+                else if (!watch.Enabled)
+                {
+                    <span class="sched-state-muted">Paused</span>
+                    <div class="sub">Every @($"{watch.IntervalMinutes}m") · @FormatTimestamp(watch.LatestRunAt)</div>
+                }
+                else if (watch.IsRunning)
+                {
+                    <span>Every @($"{watch.IntervalMinutes}m")</span>
+                    <div class="sub">Checking now...</div>
+                }
+                else
+                {
+                    <span>Every @($"{watch.IntervalMinutes}m")</span>
+                    <div class="sub">@FormatTimestamp(watch.LatestRunAt) · next @FormatTimestamp(watch.NextRunAt)</div>
+                }
+            </div>
+
+            <div class="menu-cell @(isMenuOpen ? "open" : null)" @onclick:stopPropagation="true">
+                <button type="button"
+                        class="row-check-btn"
+                        disabled="@isBusy"
+                        @onclick='() => RunWatchActionAsync(watch.Id, ApiClient.CheckNowAsync, "Check queued.", showQueuedFeedback: true)'>
+                    @(isQueued ? "Queued" : "Check")
+                </button>
+
+                <button type="button"
+                        class="menu-btn"
+                        @onclick="() => ToggleRowMenu(menuKey)">
+                    &middot;&middot;&middot;
+                </button>
+
+                @if (isMenuOpen)
+                {
+                    <div class="menu-dropdown">
+                        <button type="button" class="menu-item" @onclick="() => NavigateToEdit(watch.Id)">Edit</button>
+                        @if (watch.Enabled)
+                        {
+                            <button type="button"
+                                    class="menu-item"
+                                    disabled="@isBusy"
+                                    @onclick='() => RunMenuActionAsync(watch.Id, ApiClient.PauseWatchAsync, "Watch paused.")'>
+                                Pause
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="button"
+                                    class="menu-item"
+                                    disabled="@isBusy"
+                                    @onclick='() => RunMenuActionAsync(watch.Id, ApiClient.ResumeWatchAsync, "Watch resumed.")'>
+                                Resume
+                            </button>
+                        }
+                        <button type="button"
+                                class="menu-item"
+                                disabled="@isBusy"
+                                @onclick='() => RunMenuActionAsync(watch.Id, ApiClient.ResetBaselineAsync, "Baseline reset queued.")'>
+                            Reset baseline
+                        </button>
+                        <div class="menu-divider"></div>
+                        @if (isConfirmingDelete)
+                        {
+                            <button type="button"
+                                    class="menu-item danger-solid"
+                                    disabled="@isBusy"
+                                    @onclick="() => ConfirmDeleteAsync(watch.Id)">
+                                Confirm delete
+                            </button>
+                            <button type="button"
+                                    class="menu-item"
+                                    disabled="@isBusy"
+                                    @onclick="() => _pendingDeleteId = null">
+                                Cancel
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="button"
+                                    class="menu-item danger"
+                                    disabled="@isBusy"
+                                    @onclick="() => _pendingDeleteId = watch.Id">
+                                Delete
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
     };
 }
