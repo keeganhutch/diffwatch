@@ -6,14 +6,13 @@ public static class ArtifactEndpoints
 {
     public static IEndpointRouteBuilder MapArtifactEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/artifacts/{*path}", GetArtifactAsync);
+        app.MapGet("/api/artifacts/{*path}", GetArtifact);
         return app;
     }
 
-    private static async Task<IResult> GetArtifactAsync(
+    private static IResult GetArtifact(
         string? path,
-        ISnapshotStore snapshotStore,
-        CancellationToken ct)
+        ISnapshotStore snapshotStore)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -27,7 +26,7 @@ public static class ArtifactEndpoints
         {
             // decode %2F/%5C before path validation so encoded traversal attempts return 400
             var decodedPath = Uri.UnescapeDataString(path);
-            var stream = await snapshotStore.OpenReadAsync(decodedPath, ct);
+            var stream = snapshotStore.OpenRead(decodedPath);
             return stream is null
                 ? Results.NotFound()
                 : Results.File(stream, "image/png");

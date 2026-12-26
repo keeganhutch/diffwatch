@@ -40,30 +40,37 @@ public sealed class SnapshotStoreTests : IDisposable
         byte[] snapshotBytes = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3];
         byte[] diffBytes = [0x89, 0x50, 0x4E, 0x47, 4, 5, 6];
 
-        var (snapPath, diffPath) = await _store.ExecuteWithSnapshotSafetyAsync(async (tx, ct) =>
-            (await tx.SaveSnapshotAsync(watchId, runId, snapshotBytes, ct),
-             await tx.SaveDiffOverlayAsync(watchId, runId, diffBytes, ct)), Ct);
+        var (snapPath, diffPath) = await SavePairAsync(watchId, runId, snapshotBytes, diffBytes);
 
         Assert.Equal($"{watchId:D}/{runId:D}.png", snapPath);
         Assert.Equal($"{watchId:D}/{runId:D}.diff.png", diffPath);
-        Assert.Equal(snapshotBytes, await StorageTestHelpers.ReadAllBytesAsync(await _store.OpenReadAsync(snapPath, Ct), Ct));
-        Assert.Equal(diffBytes, await StorageTestHelpers.ReadAllBytesAsync(await _store.OpenReadAsync(diffPath, Ct), Ct));
+        Assert.Equal(snapshotBytes, await StorageTestHelpers.ReadAllBytesAsync(_store.OpenRead(snapPath), Ct));
+        Assert.Equal(diffBytes, await StorageTestHelpers.ReadAllBytesAsync(_store.OpenRead(diffPath), Ct));
 
-        await _store.DeleteIfExistsAsync(snapPath, Ct);
-        await _store.DeleteIfExistsAsync(snapPath, Ct); // deleting a missing file should be a no-op
+        _store.DeleteIfExists(snapPath);
+        _store.DeleteIfExists(snapPath); // deleting a missing file should be a no-op
         Assert.False(_store.Exists(snapPath));
-        Assert.Null(await _store.OpenReadAsync(snapPath, Ct));
+        Assert.Null(_store.OpenRead(snapPath));
+    }
+
+    private async Task<(string SnapPath, string DiffPath)> SavePairAsync(Guid watchId, Guid runId, byte[] snapshotBytes, byte[] diffBytes)
+    {
+        using var batch = _store.BeginWriteBatch();
+        var snapPath = await batch.SaveSnapshotAsync(watchId, runId, snapshotBytes, Ct);
+        var diffPath = await batch.SaveDiffOverlayAsync(watchId, runId, diffBytes, Ct);
+        batch.Keep();
+        return (snapPath, diffPath);
     }
 
     [Theory]
     [InlineData("../escape.png")]
     [InlineData("/etc/passwd")]
     [InlineData("")]
-    public async Task InvalidAndTraversalPaths_AreRejected(string badPath)
+    public void InvalidAndTraversalPaths_AreRejected(string badPath)
     {
         Assert.Throws<ArgumentException>(() => _store.Exists(badPath));
-        await Assert.ThrowsAsync<ArgumentException>(() => _store.OpenReadAsync(badPath, Ct));
-        await Assert.ThrowsAsync<ArgumentException>(() => _store.DeleteIfExistsAsync(badPath, Ct));
+        Assert.Throws<ArgumentException>(() => _store.OpenRead(badPath));
+        Assert.Throws<ArgumentException>(() => _store.DeleteIfExists(badPath));
     }
 }
 
@@ -114,7 +121,7 @@ public sealed class SnapshotStorePostgresTests : IDisposable
 
     // stages snapshot + overlay files before hitting a Postgres FK failure and checks zero orphans remain
     [Fact]
-    public async Task ExecuteWithSnapshotSafetyAsync_DbTransactionFailure_RollsBackFilesAndLeavesExistingBaselineIntact()
+    public async Task BeginWriteBatch_DbTransactionFailure_RollsBackFilesAndLeavesExistingBaselineIntact()
     {
         await ResetTablesAsync();
         var now = DateTimeOffset.UtcNow;
@@ -122,45 +129,46 @@ public sealed class SnapshotStorePostgresTests : IDisposable
         var baselineRunId = Guid.NewGuid();
         var failedRunId = Guid.NewGuid();
 
-        var baselinePath = await _store.ExecuteWithSnapshotSafetyAsync(async (tx, ct) =>
+        string baselinePath;
+        using (var batch = _store.BeginWriteBatch())
         {
-            var relPath = await tx.SaveSnapshotAsync(watchId, baselineRunId, new byte[] { 1, 2, 3 }, ct);
+            baselinePath = await batch.SaveSnapshotAsync(watchId, baselineRunId, [1, 2, 3], Ct);
 
             await using var db = _fixture.CreateDbContext();
-            db.Watches.Add(CreateWatch(watchId, "Baseline Watch", now, relPath));
+            db.Watches.Add(CreateWatch(watchId, "Baseline Watch", now, baselinePath));
             db.CheckRuns.Add(new CheckRun
             {
                 Id = baselineRunId,
                 WatchId = watchId,
                 Status = CheckRunStatus.Baseline,
-                SnapshotPath = relPath,
+                SnapshotPath = baselinePath,
                 CreatedAt = now
             });
-            await db.SaveChangesAsync(ct);
-            return relPath;
-        }, Ct);
+            await db.SaveChangesAsync(Ct);
+            batch.Keep();
+        }
 
-        await Assert.ThrowsAsync<DbUpdateException>(() =>
-            _store.ExecuteWithSnapshotSafetyAsync<bool>(async (tx, ct) =>
+        await Assert.ThrowsAsync<DbUpdateException>(async () =>
+        {
+            using var batch = _store.BeginWriteBatch();
+            var newSnap = await batch.SaveSnapshotAsync(watchId, failedRunId, [4, 5, 6], Ct);
+            var newDiff = await batch.SaveDiffOverlayAsync(watchId, failedRunId, [7, 8, 9], Ct);
+
+            await using var db = _fixture.CreateDbContext();
+            await using var dbTx = await db.Database.BeginTransactionAsync(Ct);
+            db.CheckRuns.Add(new CheckRun
             {
-                var newSnap = await tx.SaveSnapshotAsync(watchId, failedRunId, new byte[] { 4, 5, 6 }, ct);
-                var newDiff = await tx.SaveDiffOverlayAsync(watchId, failedRunId, new byte[] { 7, 8, 9 }, ct);
-
-                await using var db = _fixture.CreateDbContext();
-                await using var dbTx = await db.Database.BeginTransactionAsync(ct);
-                db.CheckRuns.Add(new CheckRun
-                {
-                    Id = failedRunId,
-                    WatchId = Guid.NewGuid(), // nonexistent FK triggers real Postgres error
-                    Status = CheckRunStatus.Changed,
-                    SnapshotPath = newSnap,
-                    DiffImagePath = newDiff,
-                    CreatedAt = now.AddMinutes(1)
-                });
-                await db.SaveChangesAsync(ct);
-                await dbTx.CommitAsync(ct);
-                return true;
-            }, Ct));
+                Id = failedRunId,
+                WatchId = Guid.NewGuid(), // nonexistent FK triggers real Postgres error
+                Status = CheckRunStatus.Changed,
+                SnapshotPath = newSnap,
+                DiffImagePath = newDiff,
+                CreatedAt = now.AddMinutes(1)
+            });
+            await db.SaveChangesAsync(Ct);
+            await dbTx.CommitAsync(Ct);
+            batch.Keep();
+        });
 
         Assert.True(_store.Exists(baselinePath));
         Assert.False(_store.Exists(_store.GetSnapshotRelativePath(watchId, failedRunId)));
@@ -173,34 +181,36 @@ public sealed class SnapshotStorePostgresTests : IDisposable
 
     // stages files, commits Watch + CheckRun, and verifies disk files match the relative paths in Postgres
     [Fact]
-    public async Task ExecuteWithSnapshotSafetyAsync_SuccessfulCommit_PersistsFilesAndMatchingRelativePaths()
+    public async Task BeginWriteBatch_SuccessfulCommit_PersistsFilesAndMatchingRelativePaths()
     {
         await ResetTablesAsync();
         var now = DateTimeOffset.UtcNow;
         var watchId = Guid.NewGuid();
         var runId = Guid.NewGuid();
 
-        var (snapPath, diffPath) = await _store.ExecuteWithSnapshotSafetyAsync(async (tx, ct) =>
+        string snapPath;
+        string diffPath;
+        using (var batch = _store.BeginWriteBatch())
         {
-            var s = await tx.SaveSnapshotAsync(watchId, runId, new byte[] { 10, 20, 30 }, ct);
-            var d = await tx.SaveDiffOverlayAsync(watchId, runId, new byte[] { 40, 50, 60 }, ct);
+            snapPath = await batch.SaveSnapshotAsync(watchId, runId, [10, 20, 30], Ct);
+            diffPath = await batch.SaveDiffOverlayAsync(watchId, runId, [40, 50, 60], Ct);
 
             await using var db = _fixture.CreateDbContext();
-            await using var dbTx = await db.Database.BeginTransactionAsync(ct);
-            db.Watches.Add(CreateWatch(watchId, "Committed Watch", now, s));
+            await using var dbTx = await db.Database.BeginTransactionAsync(Ct);
+            db.Watches.Add(CreateWatch(watchId, "Committed Watch", now, snapPath));
             db.CheckRuns.Add(new CheckRun
             {
                 Id = runId,
                 WatchId = watchId,
                 Status = CheckRunStatus.Changed,
-                SnapshotPath = s,
-                DiffImagePath = d,
+                SnapshotPath = snapPath,
+                DiffImagePath = diffPath,
                 CreatedAt = now
             });
-            await db.SaveChangesAsync(ct);
-            await dbTx.CommitAsync(ct);
-            return (s, d);
-        }, Ct);
+            await db.SaveChangesAsync(Ct);
+            await dbTx.CommitAsync(Ct);
+            batch.Keep();
+        }
 
         Assert.True(_store.Exists(snapPath));
         Assert.True(_store.Exists(diffPath));
@@ -246,10 +256,10 @@ public sealed class PreviewCacheTests : IDisposable
         var previewId = await _cache.StoreAsync(pngBytes, TimeSpan.FromMinutes(5), Ct);
 
         _clock.Advance(TimeSpan.FromMinutes(4));
-        Assert.Equal(pngBytes, await StorageTestHelpers.ReadAllBytesAsync(await _cache.TryOpenReadAsync(previewId, Ct), Ct));
+        Assert.Equal(pngBytes, await StorageTestHelpers.ReadAllBytesAsync(_cache.TryOpenRead(previewId), Ct));
 
         _clock.Advance(TimeSpan.FromMinutes(1));
-        Assert.Null(await _cache.TryOpenReadAsync(previewId, Ct));
+        Assert.Null(_cache.TryOpenRead(previewId));
         Assert.False(File.Exists(Path.Combine(_previewDir, $"{previewId:N}.png")));
     }
 

@@ -10,13 +10,13 @@ namespace DiffWatch.Server.Services.Storage;
 public interface IPreviewCache
 {
     Task<Guid> StoreAsync(
-        ReadOnlyMemory<byte> pngBytes,
+        byte[] pngBytes,
         TimeSpan? ttl = null,
         CancellationToken cancellationToken = default);
 
-    Task<Stream?> TryOpenReadAsync(Guid previewId, CancellationToken cancellationToken = default);
+    Stream? TryOpenRead(Guid previewId);
 
-    Task<int> PruneExpiredAsync(CancellationToken cancellationToken = default);
+    int PruneExpired();
 }
 
 // stores short-lived setup preview PNGs on disk with TTL expiry and restart-safe pruning
@@ -45,11 +45,12 @@ public sealed class DiskPreviewCache : IPreviewCache
     }
 
     public async Task<Guid> StoreAsync(
-        ReadOnlyMemory<byte> pngBytes,
+        byte[] pngBytes,
         TimeSpan? ttl = null,
         CancellationToken cancellationToken = default)
     {
-        if (pngBytes.IsEmpty)
+        ArgumentNullException.ThrowIfNull(pngBytes);
+        if (pngBytes.Length == 0)
         {
             throw new ArgumentException("Preview PNG content must not be empty.", nameof(pngBytes));
         }
@@ -68,12 +69,11 @@ public sealed class DiskPreviewCache : IPreviewCache
         return previewId;
     }
 
-    public Task<Stream?> TryOpenReadAsync(Guid previewId, CancellationToken cancellationToken = default)
+    public Stream? TryOpenRead(Guid previewId)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         if (previewId == Guid.Empty)
         {
-            return Task.FromResult<Stream?>(null);
+            return null;
         }
 
         var now = _timeProvider.GetUtcNow();
@@ -85,30 +85,29 @@ public sealed class DiskPreviewCache : IPreviewCache
             {
                 _expirations.TryRemove(previewId, out _);
                 LocalFileSnapshotStore.TryDeleteFile(fullPath, _logger, "expired preview");
-                return Task.FromResult<Stream?>(null);
+                return null;
             }
         }
         else
         {
             if (!File.Exists(fullPath))
             {
-                return Task.FromResult<Stream?>(null);
+                return null;
             }
 
             // fallback for files left on disk from before an app restart
             if (File.GetLastWriteTimeUtc(fullPath) + _defaultTtl <= now.UtcDateTime)
             {
                 LocalFileSnapshotStore.TryDeleteFile(fullPath, _logger, "expired preview");
-                return Task.FromResult<Stream?>(null);
+                return null;
             }
         }
 
-        return Task.FromResult(LocalFileSnapshotStore.TryOpenReadStream(fullPath));
+        return LocalFileSnapshotStore.TryOpenReadStream(fullPath);
     }
 
-    public Task<int> PruneExpiredAsync(CancellationToken cancellationToken = default)
+    public int PruneExpired()
     {
-        cancellationToken.ThrowIfCancellationRequested();
         var now = _timeProvider.GetUtcNow();
         var deleted = 0;
 
@@ -125,7 +124,7 @@ public sealed class DiskPreviewCache : IPreviewCache
 
         if (!Directory.Exists(_previewDirectory))
         {
-            return Task.FromResult(deleted);
+            return deleted;
         }
 
         var cutoffUtc = now.UtcDateTime - _defaultTtl;
@@ -133,8 +132,6 @@ public sealed class DiskPreviewCache : IPreviewCache
         // sweep untracked .png files (from prior restarts) and any leftover .tmp files
         foreach (var file in Directory.EnumerateFiles(_previewDirectory))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
             var isPng = file.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
             var isTmp = file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
             if (!isPng && !isTmp)
@@ -158,7 +155,7 @@ public sealed class DiskPreviewCache : IPreviewCache
             }
         }
 
-        return Task.FromResult(deleted);
+        return deleted;
     }
 
     private string GetPreviewPath(Guid previewId) =>

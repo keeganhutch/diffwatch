@@ -4,20 +4,22 @@ using Microsoft.Extensions.Options;
 
 namespace DiffWatch.Server.Services.Storage;
 
-// tracks files written inside one write-before-commit scope so failures clean up only new files
-public interface ISnapshotTransaction
+// tracks files written before a DB commit; Dispose() deletes only newly created files unless Keep() is called
+public interface ISnapshotWriteBatch : IDisposable
 {
     Task<string> SaveSnapshotAsync(
         Guid watchId,
         Guid runId,
-        ReadOnlyMemory<byte> pngBytes,
+        byte[] pngBytes,
         CancellationToken cancellationToken = default);
 
     Task<string> SaveDiffOverlayAsync(
         Guid watchId,
         Guid runId,
-        ReadOnlyMemory<byte> pngBytes,
+        byte[] pngBytes,
         CancellationToken cancellationToken = default);
+
+    void Keep();
 }
 
 public interface ISnapshotStore
@@ -25,13 +27,11 @@ public interface ISnapshotStore
     string GetSnapshotRelativePath(Guid watchId, Guid runId);
     string GetDiffOverlayRelativePath(Guid watchId, Guid runId);
 
-    Task<T> ExecuteWithSnapshotSafetyAsync<T>(
-        Func<ISnapshotTransaction, CancellationToken, Task<T>> action,
-        CancellationToken cancellationToken = default);
+    ISnapshotWriteBatch BeginWriteBatch();
 
-    Task<Stream?> OpenReadAsync(string relativePath, CancellationToken cancellationToken = default);
+    Stream? OpenRead(string relativePath);
     bool Exists(string relativePath);
-    Task DeleteIfExistsAsync(string relativePath, CancellationToken cancellationToken = default);
+    void DeleteIfExists(string relativePath);
 }
 
 public sealed class LocalFileSnapshotStore : ISnapshotStore
@@ -72,34 +72,12 @@ public sealed class LocalFileSnapshotStore : ISnapshotStore
         return $"{watchId:D}/{runId:D}.diff.png";
     }
 
-    // writes PNGs before the DB commit runs; deletes only newly created files if the action throws
-    public async Task<T> ExecuteWithSnapshotSafetyAsync<T>(
-        Func<ISnapshotTransaction, CancellationToken, Task<T>> action,
-        CancellationToken cancellationToken = default)
+    public ISnapshotWriteBatch BeginWriteBatch() => new SnapshotWriteBatch(this, _logger);
+
+    public Stream? OpenRead(string relativePath)
     {
-        ArgumentNullException.ThrowIfNull(action);
-
-        var transaction = new SnapshotTransaction(this);
-        try
-        {
-            return await action(transaction, cancellationToken);
-        }
-        catch
-        {
-            foreach (var fullPath in transaction.NewlyWrittenFiles)
-            {
-                TryDeleteFile(fullPath, _logger, "staged snapshot");
-            }
-
-            throw;
-        }
-    }
-
-    public Task<Stream?> OpenReadAsync(string relativePath, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
         var fullPath = ResolveSafeFullPath(relativePath);
-        return Task.FromResult(TryOpenReadStream(fullPath));
+        return TryOpenReadStream(fullPath);
     }
 
     public bool Exists(string relativePath)
@@ -108,12 +86,10 @@ public sealed class LocalFileSnapshotStore : ISnapshotStore
         return File.Exists(fullPath);
     }
 
-    public Task DeleteIfExistsAsync(string relativePath, CancellationToken cancellationToken = default)
+    public void DeleteIfExists(string relativePath)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         var fullPath = ResolveSafeFullPath(relativePath);
         TryDeleteFile(fullPath);
-        return Task.CompletedTask;
     }
 
     // blocks rooted paths, traversal segments, backslashes, and anything escaping SnapshotStoragePath
@@ -155,7 +131,7 @@ public sealed class LocalFileSnapshotStore : ISnapshotStore
     // writes to a temp file and moves it into place so readers never see a half-written PNG
     internal static async Task WriteAtomicAsync(
         string fullPath,
-        ReadOnlyMemory<byte> content,
+        byte[] content,
         CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(fullPath)
@@ -165,18 +141,7 @@ public sealed class LocalFileSnapshotStore : ISnapshotStore
         var tempPath = $"{fullPath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            await using (var stream = new FileStream(
-                tempPath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 4096,
-                useAsync: true))
-            {
-                await stream.WriteAsync(content, cancellationToken);
-                await stream.FlushAsync(cancellationToken);
-            }
-
+            await File.WriteAllBytesAsync(tempPath, content, cancellationToken);
             File.Move(tempPath, fullPath, overwrite: true);
         }
         catch
@@ -244,30 +209,54 @@ public sealed class LocalFileSnapshotStore : ISnapshotStore
         }
     }
 
-    private sealed class SnapshotTransaction(LocalFileSnapshotStore store) : ISnapshotTransaction
+    private sealed class SnapshotWriteBatch(
+        LocalFileSnapshotStore store,
+        ILogger logger) : ISnapshotWriteBatch
     {
-        public List<string> NewlyWrittenFiles { get; } = [];
+        private readonly List<string> _newlyWrittenFiles = [];
+        private bool _kept;
 
         public Task<string> SaveSnapshotAsync(
             Guid watchId,
             Guid runId,
-            ReadOnlyMemory<byte> pngBytes,
+            byte[] pngBytes,
             CancellationToken cancellationToken = default) =>
             SaveFileAsync(store.GetSnapshotRelativePath(watchId, runId), pngBytes, cancellationToken);
 
         public Task<string> SaveDiffOverlayAsync(
             Guid watchId,
             Guid runId,
-            ReadOnlyMemory<byte> pngBytes,
+            byte[] pngBytes,
             CancellationToken cancellationToken = default) =>
             SaveFileAsync(store.GetDiffOverlayRelativePath(watchId, runId), pngBytes, cancellationToken);
 
+        public void Keep()
+        {
+            _kept = true;
+        }
+
+        public void Dispose()
+        {
+            if (_kept)
+            {
+                return;
+            }
+
+            foreach (var fullPath in _newlyWrittenFiles)
+            {
+                TryDeleteFile(fullPath, logger, "staged snapshot");
+            }
+
+            _newlyWrittenFiles.Clear();
+        }
+
         private async Task<string> SaveFileAsync(
             string relativePath,
-            ReadOnlyMemory<byte> pngBytes,
+            byte[] pngBytes,
             CancellationToken cancellationToken)
         {
-            if (pngBytes.IsEmpty)
+            ArgumentNullException.ThrowIfNull(pngBytes);
+            if (pngBytes.Length == 0)
             {
                 throw new ArgumentException("PNG content must not be empty.", nameof(pngBytes));
             }
@@ -280,7 +269,7 @@ public sealed class LocalFileSnapshotStore : ISnapshotStore
             // only track brand-new files so rollback never deletes an existing baseline
             if (!existedBefore)
             {
-                NewlyWrittenFiles.Add(fullPath);
+                _newlyWrittenFiles.Add(fullPath);
             }
 
             return relativePath;
