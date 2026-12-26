@@ -106,6 +106,14 @@ public partial class Home : ComponentBase, IDisposable
 
     private int GetFilterCount(FilterMode mode) => _watches.Count(w => MatchesFilter(w, mode));
 
+    private string GetOtherSectionTitle(bool hasAttention) => (_activeFilter, hasAttention) switch
+    {
+        (FilterMode.Paused, false) => "Paused watches",
+        (FilterMode.Active, false) => "Active watches",
+        (_, false) => "Watches",
+        _ => "Other watches"
+    };
+
     private static bool MatchesFilter(WatchSummaryDto watch, FilterMode mode) => mode switch
     {
         FilterMode.All => true,

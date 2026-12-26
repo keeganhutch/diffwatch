@@ -1,0 +1,44 @@
+@implements IAsyncDisposable
+
+<div class="cropper-root">
+    <div class="cropper-meta">
+        <div class="cropper-meta-left">
+            <span class="tabular">Preview: @NaturalWidth x @NaturalHeight px</span>
+            @if (FullPageHeight > NaturalHeight)
+            {
+                <span class="cropper-capped tabular">Page height @($"{FullPageHeight}px") capped at @($"{NaturalHeight}px")</span>
+            }
+        </div>
+        <div class="cropper-meta-right">
+            @if (TryGetCommittedBox(out var box))
+            {
+                <span class="cropper-selected tabular">Selected: @box.Width x @box.Height px at (@box.X, @box.Y)</span>
+            }
+            else
+            {
+                <span class="cropper-hint">Drag on the preview image to select a monitoring region</span>
+            }
+        </div>
+    </div>
+
+    <div class="cropper-viewport">
+        <div @ref="_containerRef" class="cropper-stage">
+            <img @ref="_imgRef"
+                 src="@ImageUrl"
+                 alt="Page preview"
+                 class="cropper-img"
+                 draggable="false"
+                 @onload="HandleImageLoadedAsync" />
+
+            @if (TryGetCommittedBox(out var committed))
+            {
+                var pct = CropCoordinateMath.ToPercentRect(committed, NaturalWidth, NaturalHeight);
+                <div class="cropper-box" style="@BuildOverlayStyle(pct)">
+                    <span class="cropper-badge mono">@committed.Width x @committed.Height</span>
+                </div>
+            }
+
+            <div @ref="_draftRef" class="cropper-draft"></div>
+        </div>
+    </div>
+</div>

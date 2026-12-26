@@ -114,7 +114,7 @@
 
                 @if (otherWatches.Count > 0)
                 {
-                    @RenderSectionHeader("Other watches", otherWatches.Count, _otherCollapsed, () => _otherCollapsed = !_otherCollapsed)
+                    @RenderSectionHeader(GetOtherSectionTitle(attentionWatches.Count > 0), otherWatches.Count, _otherCollapsed, () => _otherCollapsed = !_otherCollapsed)
                     @if (!_otherCollapsed)
                     {
                         @foreach (var watch in otherWatches)
