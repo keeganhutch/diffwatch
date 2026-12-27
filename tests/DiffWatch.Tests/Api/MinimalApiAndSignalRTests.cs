@@ -421,5 +421,19 @@ public sealed class MinimalApiAndSignalRTests(PostgresDatabaseFixture dbFixture)
             SendCount++;
             return Task.CompletedTask;
         }
+
+        public Task SendDiffAlertAsync(DiffAlertEmailRequest request, CancellationToken ct = default)
+        {
+            if (ExceptionToThrow is not null) return Task.FromException(ExceptionToThrow);
+            SendCount++;
+            return Task.CompletedTask;
+        }
+
+        public Task SendAutoPausedAlertAsync(AutoPausedAlertEmailRequest request, CancellationToken ct = default)
+        {
+            if (ExceptionToThrow is not null) return Task.FromException(ExceptionToThrow);
+            SendCount++;
+            return Task.CompletedTask;
+        }
     }
 }
