@@ -14,15 +14,12 @@ public sealed class OptionsBindingTests
         ["SMTP_PORT"] = "465",
         ["SMTP_USER"] = "mailer",
         ["SMTP_PASS"] = "smtp-secret",
-        ["SMTP_FROM"] = "diffwatch@example.com",
         ["ALERT_EMAIL"] = "alerts@example.com",
         ["MAX_CONCURRENT_CHECKS"] = "4",
         ["MIN_INTERVAL_MINUTES"] = "1",
-        ["RETENTION_CHANGED_RUNS"] = "25",
         ["SNAPSHOT_STORAGE_PATH"] = "/tmp/diffwatch-snapshots",
-        ["CHECK_TIMEOUT_SECONDS"] = "90",
-        ["PREVIEW_TTL_MINUTES"] = "30",
-        ["PREVIEW_STORAGE_PATH"] = "/tmp/diffwatch-previews"
+        ["GEMINI_API_KEY"] = "test-gemini-key",
+        ["GEMINI_MODEL"] = "gemini-2.5-flash"
     };
 
     private static ServiceProvider BuildProvider(Dictionary<string, string?> settings)
@@ -42,6 +39,7 @@ public sealed class OptionsBindingTests
         _ = provider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
         _ = provider.GetRequiredService<IOptions<SmtpOptions>>().Value;
         _ = provider.GetRequiredService<IOptions<RuntimeOptions>>().Value;
+        _ = provider.GetRequiredService<IOptions<GeminiOptions>>().Value;
     }
 
     [Fact]
@@ -52,6 +50,7 @@ public sealed class OptionsBindingTests
         var db = provider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
         var smtp = provider.GetRequiredService<IOptions<SmtpOptions>>().Value;
         var runtime = provider.GetRequiredService<IOptions<RuntimeOptions>>().Value;
+        var gemini = provider.GetRequiredService<IOptions<GeminiOptions>>().Value;
 
         Assert.Equal("Host=localhost;Port=5432;Database=diffwatch;Username=diffwatch;Password=secret", db.Default);
 
@@ -59,18 +58,17 @@ public sealed class OptionsBindingTests
         Assert.Equal(465, smtp.Port);
         Assert.Equal("mailer", smtp.User);
         Assert.Equal("smtp-secret", smtp.Pass);
-        Assert.Equal("diffwatch@example.com", smtp.From);
         Assert.Equal("alerts@example.com", smtp.AlertEmail);
-        Assert.Equal("diffwatch@example.com", smtp.EffectiveFrom);
 
         Assert.Equal(4, runtime.MaxConcurrentChecks);
         Assert.Equal(1, runtime.MinIntervalMinutes);
-        Assert.Equal(25, runtime.RetentionChangedRuns);
         Assert.Equal("/tmp/diffwatch-snapshots", runtime.SnapshotStoragePath);
-        Assert.Equal(90, runtime.CheckTimeoutSeconds);
-        Assert.Equal(30, runtime.PreviewTtlMinutes);
-        Assert.Equal("/tmp/diffwatch-previews", runtime.PreviewStoragePath);
-        Assert.Equal("/tmp/diffwatch-previews", runtime.EffectivePreviewStoragePath);
+        Assert.Equal(Path.Combine("/tmp/diffwatch-snapshots", "_previews"), runtime.PreviewStoragePath);
+
+        Assert.Equal("test-gemini-key", gemini.ApiKey);
+        Assert.Equal("gemini-2.5-flash", gemini.Model);
+        Assert.Equal("gemini-2.5-flash", gemini.EffectiveModel);
+        Assert.True(gemini.IsEnabled);
     }
 
     [Fact]
@@ -87,21 +85,37 @@ public sealed class OptionsBindingTests
 
         var smtp = provider.GetRequiredService<IOptions<SmtpOptions>>().Value;
         var runtime = provider.GetRequiredService<IOptions<RuntimeOptions>>().Value;
+        var gemini = provider.GetRequiredService<IOptions<GeminiOptions>>().Value;
 
         Assert.Equal(587, smtp.Port);
         Assert.Null(smtp.User);
         Assert.Null(smtp.Pass);
-        Assert.Null(smtp.From);
-        Assert.Equal("alerts@example.com", smtp.EffectiveFrom);
 
         Assert.Equal(2, runtime.MaxConcurrentChecks);
         Assert.Equal(5, runtime.MinIntervalMinutes);
-        Assert.Equal(50, runtime.RetentionChangedRuns);
         Assert.Equal("/data/snapshots", runtime.SnapshotStoragePath);
-        Assert.Equal(45, runtime.CheckTimeoutSeconds);
-        Assert.Equal(15, runtime.PreviewTtlMinutes);
-        Assert.Null(runtime.PreviewStoragePath);
-        Assert.Equal(Path.Combine("/data/snapshots", "_previews"), runtime.EffectivePreviewStoragePath);
+        Assert.Equal(Path.Combine("/data/snapshots", "_previews"), runtime.PreviewStoragePath);
+
+        Assert.Null(gemini.ApiKey);
+        Assert.Equal(GeminiOptions.DefaultModel, gemini.Model);
+        Assert.Equal(GeminiOptions.DefaultModel, gemini.EffectiveModel);
+        Assert.False(gemini.IsEnabled);
+    }
+
+    // whitespace values should behave the same as omitting optional Gemini settings
+    [Fact]
+    public void AddDiffWatchOptions_TreatsWhitespaceGeminiSettingsAsDisabledAndUsesDefaultModel()
+    {
+        var settings = CreateValidSettings();
+        settings["GEMINI_API_KEY"] = "   ";
+        settings["GEMINI_MODEL"] = "  ";
+
+        using var provider = BuildProvider(settings);
+
+        var gemini = provider.GetRequiredService<IOptions<GeminiOptions>>().Value;
+
+        Assert.False(gemini.IsEnabled);
+        Assert.Equal(GeminiOptions.DefaultModel, gemini.EffectiveModel);
     }
 
     [Theory]

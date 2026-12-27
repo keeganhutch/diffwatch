@@ -235,7 +235,7 @@ public sealed class PreviewCacheTests : IDisposable
         Directory.CreateDirectory(_tempRoot);
         _previewDir = Path.Combine(_tempRoot, "_previews");
         _cache = new DiskPreviewCache(
-            Options.Create(new RuntimeOptions { SnapshotStoragePath = _tempRoot, PreviewTtlMinutes = 15 }),
+            Options.Create(new RuntimeOptions { SnapshotStoragePath = _tempRoot }),
             _clock,
             NullLogger<DiskPreviewCache>.Instance);
     }

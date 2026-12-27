@@ -38,8 +38,8 @@ public sealed class DiskPreviewCache : IPreviewCache
         ArgumentNullException.ThrowIfNull(logger);
 
         var options = runtimeOptions.Value;
-        _previewDirectory = Path.GetFullPath(options.EffectivePreviewStoragePath);
-        _defaultTtl = TimeSpan.FromMinutes(options.PreviewTtlMinutes);
+        _previewDirectory = Path.GetFullPath(options.PreviewStoragePath);
+        _defaultTtl = TimeSpan.FromMinutes(RuntimeOptions.PreviewTtlMinutes);
         _timeProvider = timeProvider;
         _logger = logger;
     }

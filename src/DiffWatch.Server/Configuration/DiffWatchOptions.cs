@@ -34,16 +34,14 @@ public sealed class SmtpOptions
     [Required(ErrorMessage = "ALERT_EMAIL is required.")]
     [EmailAddress(ErrorMessage = "ALERT_EMAIL must be a valid email address.")]
     public string AlertEmail { get; set; } = string.Empty;
-
-    [ConfigurationKeyName("SMTP_FROM")]
-    [EmailAddress(ErrorMessage = "SMTP_FROM must be a valid email address.")]
-    public string? From { get; set; }
-
-    public string EffectiveFrom => string.IsNullOrWhiteSpace(From) ? AlertEmail : From;
 }
 
 public sealed class RuntimeOptions
 {
+    public const int RetentionChangedRuns = 50;
+    public const int CheckTimeoutSeconds = 45;
+    public const int PreviewTtlMinutes = 15;
+
     [ConfigurationKeyName("MAX_CONCURRENT_CHECKS")]
     [Range(1, 32, ErrorMessage = "MAX_CONCURRENT_CHECKS must be between 1 and 32.")]
     public int MaxConcurrentChecks { get; set; } = 2;
@@ -52,29 +50,27 @@ public sealed class RuntimeOptions
     [Range(1, 10080, ErrorMessage = "MIN_INTERVAL_MINUTES must be between 1 and 10080.")]
     public int MinIntervalMinutes { get; set; } = 5;
 
-    [ConfigurationKeyName("RETENTION_CHANGED_RUNS")]
-    [Range(1, 10000, ErrorMessage = "RETENTION_CHANGED_RUNS must be between 1 and 10000.")]
-    public int RetentionChangedRuns { get; set; } = 50;
-
     [ConfigurationKeyName("SNAPSHOT_STORAGE_PATH")]
     [Required(ErrorMessage = "SNAPSHOT_STORAGE_PATH is required.")]
     public string SnapshotStoragePath { get; set; } = "/data/snapshots";
 
-    [ConfigurationKeyName("CHECK_TIMEOUT_SECONDS")]
-    [Range(5, 600, ErrorMessage = "CHECK_TIMEOUT_SECONDS must be between 5 and 600.")]
-    public int CheckTimeoutSeconds { get; set; } = 45;
+    public string PreviewStoragePath => Path.Combine(SnapshotStoragePath, "_previews");
+}
 
-    [ConfigurationKeyName("PREVIEW_TTL_MINUTES")]
-    [Range(1, 1440, ErrorMessage = "PREVIEW_TTL_MINUTES must be between 1 and 1440.")]
-    public int PreviewTtlMinutes { get; set; } = 15;
+public sealed class GeminiOptions
+{
+    public const string DefaultModel = "gemini-3.5-flash-lite";
 
-    [ConfigurationKeyName("PREVIEW_STORAGE_PATH")]
-    public string? PreviewStoragePath { get; set; }
+    [ConfigurationKeyName("GEMINI_API_KEY")]
+    public string? ApiKey { get; set; }
 
-    public string EffectivePreviewStoragePath =>
-        string.IsNullOrWhiteSpace(PreviewStoragePath)
-            ? Path.Combine(SnapshotStoragePath, "_previews")
-            : PreviewStoragePath;
+    [ConfigurationKeyName("GEMINI_MODEL")]
+    public string Model { get; set; } = DefaultModel;
+
+    public bool IsEnabled => !string.IsNullOrWhiteSpace(ApiKey);
+
+    public string EffectiveModel =>
+        string.IsNullOrWhiteSpace(Model) ? DefaultModel : Model.Trim();
 }
 
 public static class OptionsServiceCollectionExtensions
@@ -94,6 +90,11 @@ public static class OptionsServiceCollectionExtensions
             .ValidateOnStart();
 
         services.AddOptions<RuntimeOptions>()
+            .Bind(configuration)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<GeminiOptions>()
             .Bind(configuration)
             .ValidateDataAnnotations()
             .ValidateOnStart();

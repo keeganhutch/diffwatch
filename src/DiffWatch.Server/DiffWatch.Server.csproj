@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="DiffPlex" />
+    <PackageReference Include="Google.GenAI" />
     <PackageReference Include="MailKit" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">

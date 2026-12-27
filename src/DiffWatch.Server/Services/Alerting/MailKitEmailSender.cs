@@ -51,7 +51,7 @@ public sealed class MailKitEmailSender(
         ArgumentNullException.ThrowIfNull(options);
 
         var message = new MimeMessage();
-        message.From.Add(MailboxAddress.Parse(options.EffectiveFrom));
+        message.From.Add(MailboxAddress.Parse(options.AlertEmail));
         message.To.Add(MailboxAddress.Parse(options.AlertEmail));
         message.Subject = "DiffWatch SMTP Test Email";
 

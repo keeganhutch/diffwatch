@@ -46,7 +46,7 @@ public sealed class PlaywrightCaptureFixture : IAsyncLifetime
 
         BrowserManager = new PlaywrightBrowserManager(
             new ChromiumBrowserFactory(),
-            Options.Create(new RuntimeOptions { MaxConcurrentChecks = 2, CheckTimeoutSeconds = 30 }),
+            Options.Create(new RuntimeOptions { MaxConcurrentChecks = 2 }),
             NullLogger<PlaywrightBrowserManager>.Instance);
 
         CaptureService = new PlaywrightPageCaptureService(
@@ -199,7 +199,7 @@ public sealed class PlaywrightBrowserManagerTests(PlaywrightCaptureFixture fixtu
     {
         await using var manager = new PlaywrightBrowserManager(
             new ChromiumBrowserFactory(),
-            Options.Create(new RuntimeOptions { MaxConcurrentChecks = 2, CheckTimeoutSeconds = 30 }),
+            Options.Create(new RuntimeOptions { MaxConcurrentChecks = 2 }),
             NullLogger<PlaywrightBrowserManager>.Instance);
 
         var active = 0;
@@ -242,7 +242,7 @@ public sealed class PlaywrightBrowserManagerTests(PlaywrightCaptureFixture fixtu
         var factory = new TrackingBrowserFactory(new ChromiumBrowserFactory());
         await using var manager = new PlaywrightBrowserManager(
             factory,
-            Options.Create(new RuntimeOptions { MaxConcurrentChecks = 2, CheckTimeoutSeconds = 30 }),
+            Options.Create(new RuntimeOptions { MaxConcurrentChecks = 2 }),
             NullLogger<PlaywrightBrowserManager>.Instance);
 
         var firstTitle = await manager.ExecuteInContextAsync(async (context, _) =>

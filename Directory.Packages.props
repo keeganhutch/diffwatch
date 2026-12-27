@@ -12,6 +12,7 @@
 
   <ItemGroup Label="Server">
     <PackageVersion Include="DiffPlex" Version="1.9.0" />
+    <PackageVersion Include="Google.GenAI" Version="2.7.0" />
     <PackageVersion Include="MailKit" Version="5.1.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Playwright" Version="1.66.1" />

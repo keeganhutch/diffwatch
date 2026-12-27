@@ -72,8 +72,6 @@ public sealed class PlaywrightBrowserManager : IBrowserSessionManager
 
     // kept alive for the singleton's lifetime so linked tokens never hit ObjectDisposedException
     private readonly CancellationTokenSource _disposeCts = new();
-    private readonly int _defaultTimeoutSeconds;
-
     private PlaywrightBrowserHandle? _currentHandle;
     private bool _disposed;
 
@@ -88,12 +86,10 @@ public sealed class PlaywrightBrowserManager : IBrowserSessionManager
 
         var options = runtimeOptions.Value;
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxConcurrentChecks, 1, nameof(options.MaxConcurrentChecks));
-        ArgumentOutOfRangeException.ThrowIfLessThan(options.CheckTimeoutSeconds, 1, nameof(options.CheckTimeoutSeconds));
 
         _browserFactory = browserFactory;
         _logger = logger;
         _concurrencyGate = new SemaphoreSlim(options.MaxConcurrentChecks, options.MaxConcurrentChecks);
-        _defaultTimeoutSeconds = options.CheckTimeoutSeconds;
     }
 
     public async Task<T> ExecuteInContextAsync<T>(
@@ -110,7 +106,7 @@ public sealed class PlaywrightBrowserManager : IBrowserSessionManager
             throw new ArgumentOutOfRangeException(nameof(timeout), "Timeout must be greater than zero.");
         }
 
-        var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(_defaultTimeoutSeconds);
+        var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(RuntimeOptions.CheckTimeoutSeconds);
         await WaitForSlotAsync(cancellationToken);
 
         try
