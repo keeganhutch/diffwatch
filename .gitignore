@@ -34,8 +34,6 @@ appsettings.*.local.json
 !.env.example
 *.pfx
 *.key
-# Remove/comment if committing an assembly-scoped public OSS community key:
-sixlabors.lic
 
 # IDEs & editors
 .vs/

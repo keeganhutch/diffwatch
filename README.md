@@ -7,7 +7,7 @@ overview (write up)
 - **Backend & Workers:** .NET 10, ASP.NET Core Minimal APIs, SignalR
 - **Frontend:** Blazor WebAssembly
 - **Database:** PostgreSQL 17, EF Core + Npgsql
-- **Capture & Diffing:** Microsoft.Playwright (Chromium), SixLabors.ImageSharp, DiffPlex
+- **Capture & Diffing:** Microsoft.Playwright (Chromium), SkiaSharp, DiffPlex
 - **Alerting (planned):** MailKit (SMTP)
 - **Testing:** xUnit v3, Testcontainers.PostgreSql
 
