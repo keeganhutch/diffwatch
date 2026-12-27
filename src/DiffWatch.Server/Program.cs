@@ -1,3 +1,4 @@
+using DiffWatch.Server.Services.Ai;
 using DiffWatch.Server.Services.Alerting;
 using DiffWatch.Server.Services.Capture;
 using DiffWatch.Server.Services.Diff;
@@ -15,6 +16,7 @@ builder.Services.AddDiffWatchOptions(builder.Configuration);
 builder.Services.AddDiffWatchCapture();
 builder.Services.AddDiffWatchStorage();
 builder.Services.AddDiffWatchDiff();
+builder.Services.AddDiffWatchAi();
 builder.Services.AddDiffWatchAlerting();
 builder.Services.AddDbContextFactory<DiffWatchDbContext>((sp, options) =>
 {
