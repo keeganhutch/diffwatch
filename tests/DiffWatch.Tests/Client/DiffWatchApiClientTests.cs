@@ -37,8 +37,8 @@ public sealed class DiffWatchApiClientTests
         var client = new DiffWatchApiClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost") });
 
         await client.GetWatchesAsync(Ct);
-        await client.CreateWatchAsync(new CreateWatchRequest { Name = "Test", Url = "https://example.com" }, Ct);
-        await client.UpdateWatchAsync(watchId, new UpdateWatchRequest { Name = "Test2", Url = "https://example.com" }, Ct);
+        await client.CreateWatchAsync(new WatchWriteRequest { Name = "Test", Url = "https://example.com" }, Ct);
+        await client.UpdateWatchAsync(watchId, new WatchWriteRequest { Name = "Test2", Url = "https://example.com" }, Ct);
         await client.CheckNowAsync(watchId, Ct);
         await client.PauseWatchAsync(watchId, Ct);
         await client.ResumeWatchAsync(watchId, Ct);
@@ -109,7 +109,7 @@ public sealed class DiffWatchApiClientTests
         var client = new DiffWatchApiClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost") });
 
         var validationEx = await Assert.ThrowsAsync<ApiException>(
-            () => client.CreateWatchAsync(new CreateWatchRequest(), Ct));
+            () => client.CreateWatchAsync(new WatchWriteRequest(), Ct));
         Assert.Equal(HttpStatusCode.BadRequest, validationEx.StatusCode);
         Assert.Equal("URL is required.", validationEx.GetFieldError("url"));
         Assert.Equal("CropW must be greater than 0.", validationEx.GetFieldError("cropW"));

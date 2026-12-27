@@ -207,48 +207,30 @@ public partial class WatchEditor : ComponentBase
 
         try
         {
+            var request = new WatchWriteRequest
+            {
+                Name = _name,
+                Url = _url,
+                SelectorMode = _selectorMode,
+                CropX = _selectorMode == SelectorMode.Box ? _cropX : null,
+                CropY = _selectorMode == SelectorMode.Box ? _cropY : null,
+                CropW = _selectorMode == SelectorMode.Box ? _cropW : null,
+                CropH = _selectorMode == SelectorMode.Box ? _cropH : null,
+                CssSelector = _selectorMode == SelectorMode.Css ? _cssSelector : null,
+                SettleDelayMs = _settleDelayMs,
+                PixelThresholdPercent = _pixelThresholdPercent,
+                IntervalMinutes = _intervalMinutes,
+                Enabled = _enabled,
+                AiPrompt = _aiPrompt,
+                RecipientEmailOverride = _recipientEmailOverride
+            };
+
             if (IsEditMode)
             {
-                var request = new UpdateWatchRequest
-                {
-                    Name = _name,
-                    Url = _url,
-                    SelectorMode = _selectorMode,
-                    CropX = _selectorMode == SelectorMode.Box ? _cropX : null,
-                    CropY = _selectorMode == SelectorMode.Box ? _cropY : null,
-                    CropW = _selectorMode == SelectorMode.Box ? _cropW : null,
-                    CropH = _selectorMode == SelectorMode.Box ? _cropH : null,
-                    CssSelector = _selectorMode == SelectorMode.Css ? _cssSelector : null,
-                    SettleDelayMs = _settleDelayMs,
-                    PixelThresholdPercent = _pixelThresholdPercent,
-                    IntervalMinutes = _intervalMinutes,
-                    Enabled = _enabled,
-                    AiPrompt = _aiPrompt,
-                    RecipientEmailOverride = _recipientEmailOverride
-                };
-
                 await ApiClient.UpdateWatchAsync(Id!.Value, request);
             }
             else
             {
-                var request = new CreateWatchRequest
-                {
-                    Name = _name,
-                    Url = _url,
-                    SelectorMode = _selectorMode,
-                    CropX = _selectorMode == SelectorMode.Box ? _cropX : null,
-                    CropY = _selectorMode == SelectorMode.Box ? _cropY : null,
-                    CropW = _selectorMode == SelectorMode.Box ? _cropW : null,
-                    CropH = _selectorMode == SelectorMode.Box ? _cropH : null,
-                    CssSelector = _selectorMode == SelectorMode.Css ? _cssSelector : null,
-                    SettleDelayMs = _settleDelayMs,
-                    PixelThresholdPercent = _pixelThresholdPercent,
-                    IntervalMinutes = _intervalMinutes,
-                    Enabled = _enabled,
-                    AiPrompt = _aiPrompt,
-                    RecipientEmailOverride = _recipientEmailOverride
-                };
-
                 await ApiClient.CreateWatchAsync(request);
             }
 
@@ -276,6 +258,8 @@ public partial class WatchEditor : ComponentBase
         _selectorError = null;
         _fieldErrors = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
     }
+
+    private bool HasError(string fieldName) => GetError(fieldName) is not null;
 
     private string? GetError(string fieldName) =>
         _fieldErrors.TryGetValue(fieldName, out var errors) && errors.Length > 0

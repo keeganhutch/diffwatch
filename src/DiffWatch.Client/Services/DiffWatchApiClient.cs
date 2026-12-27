@@ -15,10 +15,10 @@ public sealed class DiffWatchApiClient(HttpClient httpClient)
     public Task<WatchDetailDto> GetWatchAsync(Guid id, CancellationToken ct = default) =>
         SendRequiredAsync<WatchDetailDto>(HttpMethod.Get, $"/api/watches/{id:D}", ct: ct);
 
-    public Task<WatchDetailDto> CreateWatchAsync(CreateWatchRequest request, CancellationToken ct = default) =>
+    public Task<WatchDetailDto> CreateWatchAsync(WatchWriteRequest request, CancellationToken ct = default) =>
         SendRequiredAsync<WatchDetailDto>(HttpMethod.Post, "/api/watches", request, ct);
 
-    public Task<WatchDetailDto> UpdateWatchAsync(Guid id, UpdateWatchRequest request, CancellationToken ct = default) =>
+    public Task<WatchDetailDto> UpdateWatchAsync(Guid id, WatchWriteRequest request, CancellationToken ct = default) =>
         SendRequiredAsync<WatchDetailDto>(HttpMethod.Put, $"/api/watches/{id:D}", request, ct);
 
     public Task DeleteWatchAsync(Guid id, CancellationToken ct = default) =>

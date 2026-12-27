@@ -52,7 +52,7 @@ public partial class Home : ComponentBase, IDisposable
         UpdatesClient.CheckCompleted += HandleCheckCompleted;
         UpdatesClient.CheckFailed += HandleCheckFailed;
         UpdatesClient.WatchUpdated += HandleWatchUpdated;
-        UpdatesClient.Reconnected += HandleReconnectedAsync;
+        UpdatesClient.AddReconnectHandler(HandleReconnectedAsync);
 
         await LoadWatchesAsync();
         await UpdatesClient.EnsureStartedAsync();
@@ -144,8 +144,9 @@ public partial class Home : ComponentBase, IDisposable
         _openMenuKey = _openMenuKey == SettingsMenuKey ? null : SettingsMenuKey;
     }
 
-    private void ToggleRowMenu(string menuKey)
+    private void ToggleRowMenu(Guid watchId)
     {
+        var menuKey = watchId.ToString("D");
         if (_openMenuKey == menuKey)
         {
             CloseMenus();
@@ -155,6 +156,16 @@ public partial class Home : ComponentBase, IDisposable
             _pendingDeleteId = null;
             _openMenuKey = menuKey;
         }
+    }
+
+    private void RequestDelete(Guid watchId)
+    {
+        _pendingDeleteId = watchId;
+    }
+
+    private void CancelDelete()
+    {
+        _pendingDeleteId = null;
     }
 
     private void CloseMenus()
@@ -198,34 +209,80 @@ public partial class Home : ComponentBase, IDisposable
         }
     }
 
-    private async Task RunMenuActionAsync(
-        Guid watchId,
-        Func<Guid, CancellationToken, Task<WatchDetailDto>> action,
-        string successMessage)
-    {
-        CloseMenus();
-        await RunWatchActionAsync(watchId, action, successMessage, showQueuedFeedback: false);
-    }
-
-    private async Task RunWatchActionAsync(
-        Guid watchId,
-        Func<Guid, CancellationToken, Task<WatchDetailDto>> action,
-        string successMessage,
-        bool showQueuedFeedback)
+    private async Task CheckNowAsync(Guid watchId)
     {
         _busyWatchIds.Add(watchId);
         _errorMessage = null;
 
         try
         {
-            await action(watchId, CancellationToken.None);
-            _successMessage = successMessage;
+            await ApiClient.CheckNowAsync(watchId);
+            _successMessage = "Check queued.";
+            _queuedFeedbackIds.Add(watchId);
+            _ = ClearQueuedFeedbackAsync(watchId);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busyWatchIds.Remove(watchId);
+        }
+    }
 
-            if (showQueuedFeedback)
-            {
-                _queuedFeedbackIds.Add(watchId);
-                _ = ClearQueuedFeedbackAsync(watchId);
-            }
+    private async Task PauseWatchAsync(Guid watchId)
+    {
+        CloseMenus();
+        _busyWatchIds.Add(watchId);
+        _errorMessage = null;
+
+        try
+        {
+            await ApiClient.PauseWatchAsync(watchId);
+            _successMessage = "Watch paused.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busyWatchIds.Remove(watchId);
+        }
+    }
+
+    private async Task ResumeWatchAsync(Guid watchId)
+    {
+        CloseMenus();
+        _busyWatchIds.Add(watchId);
+        _errorMessage = null;
+
+        try
+        {
+            await ApiClient.ResumeWatchAsync(watchId);
+            _successMessage = "Watch resumed.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busyWatchIds.Remove(watchId);
+        }
+    }
+
+    private async Task ResetBaselineAsync(Guid watchId)
+    {
+        CloseMenus();
+        _busyWatchIds.Add(watchId);
+        _errorMessage = null;
+
+        try
+        {
+            await ApiClient.ResetBaselineAsync(watchId);
+            _successMessage = "Baseline reset queued.";
         }
         catch (Exception ex)
         {
@@ -267,92 +324,31 @@ public partial class Home : ComponentBase, IDisposable
         }
     }
 
-    private void ApplyUpdate(Action apply)
+    private void HandleCheckStarted(CheckStartedEvent evt)
     {
-        apply();
+        WatchUpdatesClient.Apply(_watches, evt);
         _ = InvokeAsync(StateHasChanged);
     }
 
-    private void HandleCheckStarted(CheckStartedEvent evt) => ApplyUpdate(() => WatchUpdatesClient.Apply(_watches, evt));
-    private void HandleCheckCompleted(CheckCompletedEvent evt) => ApplyUpdate(() => WatchUpdatesClient.Apply(_watches, evt));
-    private void HandleCheckFailed(CheckFailedEvent evt) => ApplyUpdate(() => WatchUpdatesClient.Apply(_watches, evt));
-    private void HandleWatchUpdated(WatchUpdatedEvent evt) => ApplyUpdate(() => WatchUpdatesClient.Apply(_watches, evt));
+    private void HandleCheckCompleted(CheckCompletedEvent evt)
+    {
+        WatchUpdatesClient.Apply(_watches, evt);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleCheckFailed(CheckFailedEvent evt)
+    {
+        WatchUpdatesClient.Apply(_watches, evt);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleWatchUpdated(WatchUpdatedEvent evt)
+    {
+        WatchUpdatesClient.Apply(_watches, evt);
+        _ = InvokeAsync(StateHasChanged);
+    }
 
     private Task HandleReconnectedAsync() => InvokeAsync(LoadWatchesAsync);
-
-    private static string GetDotClass(WatchSummaryDto watch)
-    {
-        if (watch.IsRunning)
-        {
-            return "dot dot-running";
-        }
-
-        if (IsFailedOrAutoPaused(watch))
-        {
-            return "dot dot-err";
-        }
-
-        return watch.LatestRunStatus == CheckRunStatus.Changed
-            ? "dot dot-warn"
-            : "dot dot-neutral";
-    }
-
-    private static string GetStatusPillClass(WatchSummaryDto watch) => watch.LatestRunStatus switch
-    {
-        CheckRunStatus.Failed => "pill pill-err tabular",
-        CheckRunStatus.Changed => "pill pill-warn tabular",
-        CheckRunStatus.ChangedFiltered => "pill pill-filtered tabular",
-        _ => "pill pill-neutral tabular"
-    };
-
-    private static string FormatStatusPill(WatchSummaryDto watch) => watch.LatestRunStatus switch
-    {
-        CheckRunStatus.Failed => "Failed",
-        CheckRunStatus.Changed => watch.LatestPixelDiffPercent.HasValue
-            ? $"Changed · {watch.LatestPixelDiffPercent.Value:0.00}%"
-            : "Changed",
-        CheckRunStatus.Unchanged => watch.LatestPixelDiffPercent.HasValue
-            ? $"Unchanged · {watch.LatestPixelDiffPercent.Value:0.00}%"
-            : "Unchanged",
-        CheckRunStatus.ChangedFiltered => watch.LatestPixelDiffPercent.HasValue
-            ? $"Filtered · {watch.LatestPixelDiffPercent.Value:0.00}%"
-            : "Filtered",
-        CheckRunStatus.Baseline => "Baseline",
-        _ => "Pending"
-    };
-
-    private static string FormatTimestamp(DateTimeOffset? value)
-    {
-        if (!value.HasValue)
-        {
-            return "never";
-        }
-
-        var local = value.Value.ToLocalTime();
-        var delta = DateTimeOffset.UtcNow - value.Value;
-        var absDelta = delta.Duration();
-
-        if (absDelta < TimeSpan.FromSeconds(45))
-        {
-            return delta.TotalSeconds >= 0 ? "just now" : "in <1m";
-        }
-
-        if (absDelta < TimeSpan.FromHours(1))
-        {
-            var mins = Math.Max(1, (int)Math.Round(absDelta.TotalMinutes));
-            return delta.TotalSeconds >= 0 ? $"{mins}m ago" : $"in {mins}m";
-        }
-
-        if (absDelta < TimeSpan.FromHours(24))
-        {
-            var hrs = Math.Max(1, (int)Math.Round(absDelta.TotalHours));
-            return delta.TotalSeconds >= 0 ? $"{hrs}h ago" : $"in {hrs}h";
-        }
-
-        return local.Date == DateTime.Now.Date.AddDays(-1)
-            ? "Yesterday"
-            : local.ToString("MMM d");
-    }
 
     public void Dispose()
     {
@@ -360,6 +356,6 @@ public partial class Home : ComponentBase, IDisposable
         UpdatesClient.CheckCompleted -= HandleCheckCompleted;
         UpdatesClient.CheckFailed -= HandleCheckFailed;
         UpdatesClient.WatchUpdated -= HandleWatchUpdated;
-        UpdatesClient.Reconnected -= HandleReconnectedAsync;
+        UpdatesClient.RemoveReconnectHandler(HandleReconnectedAsync);
     }
 }

@@ -102,24 +102,74 @@
             {
                 @if (attentionWatches.Count > 0)
                 {
-                    @RenderSectionHeader("Needs attention", attentionWatches.Count, _attentionCollapsed, () => _attentionCollapsed = !_attentionCollapsed, attention: true)
+                    <div class="section-row attention">
+                        <div class="section-title-group">
+                            <span>Needs attention</span>
+                            <span class="section-count">@attentionWatches.Count</span>
+                        </div>
+                        <button type="button"
+                                class="section-toggle @(_attentionCollapsed ? "collapsed" : null)"
+                                @onclick="() => _attentionCollapsed = !_attentionCollapsed">
+                            <span class="chevron"><ChevronDownIcon /></span>
+                        </button>
+                    </div>
                     @if (!_attentionCollapsed)
                     {
                         @foreach (var watch in attentionWatches)
                         {
-                            @RenderWatchRow(watch)
+                            <WatchRow @key="watch.Id"
+                                      Watch="watch"
+                                      IsMenuOpen="@(_openMenuKey == watch.Id.ToString("D"))"
+                                      IsBusy="@_busyWatchIds.Contains(watch.Id)"
+                                      IsQueued="@_queuedFeedbackIds.Contains(watch.Id)"
+                                      IsConfirmingDelete="@(_pendingDeleteId == watch.Id)"
+                                      OnOpenHistory="NavigateToHistory"
+                                      OnCheckNow="CheckNowAsync"
+                                      OnToggleMenu="ToggleRowMenu"
+                                      OnEdit="NavigateToEdit"
+                                      OnPause="PauseWatchAsync"
+                                      OnResume="ResumeWatchAsync"
+                                      OnResetBaseline="ResetBaselineAsync"
+                                      OnRequestDelete="RequestDelete"
+                                      OnConfirmDelete="ConfirmDeleteAsync"
+                                      OnCancelDelete="CancelDelete" />
                         }
                     }
                 }
 
                 @if (otherWatches.Count > 0)
                 {
-                    @RenderSectionHeader(GetOtherSectionTitle(attentionWatches.Count > 0), otherWatches.Count, _otherCollapsed, () => _otherCollapsed = !_otherCollapsed)
+                    <div class="section-row">
+                        <div class="section-title-group">
+                            <span>@GetOtherSectionTitle(attentionWatches.Count > 0)</span>
+                            <span class="section-count">@otherWatches.Count</span>
+                        </div>
+                        <button type="button"
+                                class="section-toggle @(_otherCollapsed ? "collapsed" : null)"
+                                @onclick="() => _otherCollapsed = !_otherCollapsed">
+                            <span class="chevron"><ChevronDownIcon /></span>
+                        </button>
+                    </div>
                     @if (!_otherCollapsed)
                     {
                         @foreach (var watch in otherWatches)
                         {
-                            @RenderWatchRow(watch)
+                            <WatchRow @key="watch.Id"
+                                      Watch="watch"
+                                      IsMenuOpen="@(_openMenuKey == watch.Id.ToString("D"))"
+                                      IsBusy="@_busyWatchIds.Contains(watch.Id)"
+                                      IsQueued="@_queuedFeedbackIds.Contains(watch.Id)"
+                                      IsConfirmingDelete="@(_pendingDeleteId == watch.Id)"
+                                      OnOpenHistory="NavigateToHistory"
+                                      OnCheckNow="CheckNowAsync"
+                                      OnToggleMenu="ToggleRowMenu"
+                                      OnEdit="NavigateToEdit"
+                                      OnPause="PauseWatchAsync"
+                                      OnResume="ResumeWatchAsync"
+                                      OnResetBaseline="ResetBaselineAsync"
+                                      OnRequestDelete="RequestDelete"
+                                      OnConfirmDelete="ConfirmDeleteAsync"
+                                      OnCancelDelete="CancelDelete" />
                         }
                     }
                 }
@@ -127,147 +177,3 @@
         </div>
     }
 </section>
-
-@code {
-    private RenderFragment RenderSectionHeader(string title, int count, bool collapsed, Action toggle, bool attention = false) => __builder =>
-    {
-        <div class="section-row @(attention ? "attention" : null)">
-            <div class="section-title-group">
-                <span>@title</span>
-                <span class="section-count">@count</span>
-            </div>
-            <button type="button"
-                    class="section-toggle @(collapsed ? "collapsed" : null)"
-                    @onclick="toggle">
-                <span class="chevron"><ChevronDownIcon /></span>
-            </button>
-        </div>
-    };
-
-    private RenderFragment RenderWatchRow(WatchSummaryDto watch) => __builder =>
-    {
-        var menuKey = watch.Id.ToString("D");
-        var isMenuOpen = _openMenuKey == menuKey;
-        var isBusy = _busyWatchIds.Contains(watch.Id);
-        var isQueued = _queuedFeedbackIds.Contains(watch.Id);
-        var isConfirmingDelete = _pendingDeleteId == watch.Id;
-
-        <div @key="watch.Id"
-             class="watch-row @(isMenuOpen ? "menu-open" : null)"
-             @onclick="() => NavigateToHistory(watch.Id)">
-            <div class="watch-main">
-                <span class="@GetDotClass(watch)"></span>
-                <div class="watch-meta">
-                    <span class="watch-name">@watch.Name</span>
-                    <span class="watch-url">@watch.Url</span>
-                    @if (!string.IsNullOrWhiteSpace(watch.LatestErrorMessage))
-                    {
-                        <p class="watch-note err">@watch.LatestErrorMessage</p>
-                    }
-                    else if (!string.IsNullOrWhiteSpace(watch.LatestAiSummary))
-                    {
-                        <p class="watch-note"><span class="watch-note-prefix">AI:</span> @watch.LatestAiSummary</p>
-                    }
-                </div>
-            </div>
-
-            <div>
-                <span class="@GetStatusPillClass(watch)">@FormatStatusPill(watch)</span>
-            </div>
-
-            <div class="sched">
-                @if (watch.IsAutoPaused)
-                {
-                    <span class="sched-state-err">Auto-paused</span>
-                    <div class="sub">@watch.ConsecutiveFailures @(watch.ConsecutiveFailures == 1 ? "failure" : "failures") · @FormatTimestamp(watch.LatestRunAt)</div>
-                }
-                else if (!watch.Enabled)
-                {
-                    <span class="sched-state-muted">Paused</span>
-                    <div class="sub">Every @($"{watch.IntervalMinutes}m") · @FormatTimestamp(watch.LatestRunAt)</div>
-                }
-                else if (watch.IsRunning)
-                {
-                    <span>Every @($"{watch.IntervalMinutes}m")</span>
-                    <div class="sub">Checking now...</div>
-                }
-                else
-                {
-                    <span>Every @($"{watch.IntervalMinutes}m")</span>
-                    <div class="sub">@FormatTimestamp(watch.LatestRunAt) · next @FormatTimestamp(watch.NextRunAt)</div>
-                }
-            </div>
-
-            <div class="menu-cell @(isMenuOpen ? "open" : null)" @onclick:stopPropagation="true">
-                <button type="button"
-                        class="row-check-btn"
-                        disabled="@isBusy"
-                        @onclick='() => RunWatchActionAsync(watch.Id, ApiClient.CheckNowAsync, "Check queued.", showQueuedFeedback: true)'>
-                    @(isQueued ? "Queued" : "Check")
-                </button>
-
-                <button type="button"
-                        class="menu-btn"
-                        @onclick="() => ToggleRowMenu(menuKey)">
-                    &middot;&middot;&middot;
-                </button>
-
-                @if (isMenuOpen)
-                {
-                    <div class="menu-dropdown">
-                        <button type="button" class="menu-item" @onclick="() => NavigateToEdit(watch.Id)">Edit</button>
-                        @if (watch.Enabled)
-                        {
-                            <button type="button"
-                                    class="menu-item"
-                                    disabled="@isBusy"
-                                    @onclick='() => RunMenuActionAsync(watch.Id, ApiClient.PauseWatchAsync, "Watch paused.")'>
-                                Pause
-                            </button>
-                        }
-                        else
-                        {
-                            <button type="button"
-                                    class="menu-item"
-                                    disabled="@isBusy"
-                                    @onclick='() => RunMenuActionAsync(watch.Id, ApiClient.ResumeWatchAsync, "Watch resumed.")'>
-                                Resume
-                            </button>
-                        }
-                        <button type="button"
-                                class="menu-item"
-                                disabled="@isBusy"
-                                @onclick='() => RunMenuActionAsync(watch.Id, ApiClient.ResetBaselineAsync, "Baseline reset queued.")'>
-                            Reset baseline
-                        </button>
-                        <div class="menu-divider"></div>
-                        @if (isConfirmingDelete)
-                        {
-                            <button type="button"
-                                    class="menu-item danger-solid"
-                                    disabled="@isBusy"
-                                    @onclick="() => ConfirmDeleteAsync(watch.Id)">
-                                Confirm delete
-                            </button>
-                            <button type="button"
-                                    class="menu-item"
-                                    disabled="@isBusy"
-                                    @onclick="() => _pendingDeleteId = null">
-                                Cancel
-                            </button>
-                        }
-                        else
-                        {
-                            <button type="button"
-                                    class="menu-item danger"
-                                    disabled="@isBusy"
-                                    @onclick="() => _pendingDeleteId = watch.Id">
-                                Delete
-                            </button>
-                        }
-                    </div>
-                }
-            </div>
-        </div>
-    };
-}

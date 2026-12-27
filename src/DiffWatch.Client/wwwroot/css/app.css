@@ -326,6 +326,83 @@ textarea:focus-visible {
   }
 }
 
+/* Dropdown menus + invisible click-outside backdrop */
+.menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: transparent;
+}
+
+.menu-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.menu-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 176px;
+  padding: 5px;
+  background: #171b1e;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+  z-index: 40;
+}
+
+.menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--t-fast), color var(--t-fast);
+}
+
+.menu-item:hover:not(:disabled) {
+  background: var(--bg-elevated);
+}
+
+.menu-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.menu-item.danger {
+  color: var(--status-err);
+}
+
+.menu-item.danger:hover:not(:disabled) {
+  background: var(--status-err-bg);
+}
+
+.menu-item.danger-solid {
+  background: #dc2626;
+  color: #fef2f2;
+}
+
+.menu-item.danger-solid:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-subtle);
+}
+
 /* Blazor error UI */
 #blazor-error-ui {
   background: #2b1d1d;

@@ -8,7 +8,8 @@ namespace DiffWatch.Client.Services;
 public sealed class WatchUpdatesClient : IAsyncDisposable
 {
     private readonly HubConnection _hubConnection;
-    private readonly SemaphoreSlim _startLock = new(1, 1);
+    private readonly List<Func<Task>> _reconnectHandlers = [];
+    private Task? _startTask;
     private bool _disposed;
 
     public WatchUpdatesClient(NavigationManager navigationManager)
@@ -60,23 +61,38 @@ public sealed class WatchUpdatesClient : IAsyncDisposable
     public event Action<CheckCompletedEvent>? CheckCompleted;
     public event Action<CheckFailedEvent>? CheckFailed;
     public event Action<WatchUpdatedEvent>? WatchUpdated;
-    public event Func<Task>? Reconnected;
 
-    public async Task EnsureStartedAsync(CancellationToken ct = default)
+    public void AddReconnectHandler(Func<Task> handler)
+    {
+        _reconnectHandlers.Add(handler);
+    }
+
+    public void RemoveReconnectHandler(Func<Task> handler)
+    {
+        _reconnectHandlers.Remove(handler);
+    }
+
+    public Task EnsureStartedAsync(CancellationToken ct = default)
     {
         if (_disposed || _hubConnection.State != HubConnectionState.Disconnected)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        await _startLock.WaitAsync(ct);
+        // Blazor WASM is single-threaded, so reusing one in-flight task prevents duplicate StartAsync calls
+        if (_startTask is not null)
+        {
+            return _startTask;
+        }
+
+        _startTask = StartCoreAsync(ct);
+        return _startTask;
+    }
+
+    private async Task StartCoreAsync(CancellationToken ct)
+    {
         try
         {
-            if (_disposed || _hubConnection.State != HubConnectionState.Disconnected)
-            {
-                return;
-            }
-
             ConnectionStateChanged?.Invoke(HubConnectionState.Connecting);
             await _hubConnection.StartAsync(ct);
             ConnectionStateChanged?.Invoke(_hubConnection.State);
@@ -91,19 +107,13 @@ public sealed class WatchUpdatesClient : IAsyncDisposable
         }
         finally
         {
-            _startLock.Release();
+            _startTask = null;
         }
     }
 
     private async Task NotifyReconnectedAsync()
     {
-        var handlers = Reconnected;
-        if (handlers is null)
-        {
-            return;
-        }
-
-        foreach (var handler in handlers.GetInvocationList().Cast<Func<Task>>())
+        foreach (var handler in _reconnectHandlers.ToList())
         {
             try
             {
@@ -206,7 +216,6 @@ public sealed class WatchUpdatesClient : IAsyncDisposable
 
         _disposed = true;
         await _hubConnection.DisposeAsync();
-        _startLock.Dispose();
     }
 
     // retries indefinitely with capped backoff so open tabs recover after container restarts

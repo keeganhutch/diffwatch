@@ -59,9 +59,9 @@
                                class="@InputClass("name")"
                                placeholder="e.g. Pricing - Pro tier"
                                @bind="_name" />
-                        @if (GetError("name") is { } nameErr)
+                        @if (HasError("name"))
                         {
-                            <p class="field-error">@nameErr</p>
+                            <p class="field-error">@GetError("name")</p>
                         }
                     </div>
 
@@ -74,9 +74,9 @@
                                step="100"
                                class="@InputClass("settleDelayMs", mono: true)"
                                @bind="_settleDelayMs" />
-                        @if (GetError("settleDelayMs") is { } settleErr)
+                        @if (HasError("settleDelayMs"))
                         {
-                            <p class="field-error">@settleErr</p>
+                            <p class="field-error">@GetError("settleDelayMs")</p>
                         }
                     </div>
                 </div>
@@ -89,9 +89,9 @@
                            placeholder="https://example.com/pricing"
                            @bind="_url"
                            @bind:event="oninput" />
-                    @if (GetError("url") is { } urlErr)
+                    @if (HasError("url"))
                     {
-                        <p class="field-error">@urlErr</p>
+                        <p class="field-error">@GetError("url")</p>
                     }
                 </div>
             </div>
@@ -166,33 +166,33 @@
                             <div>
                                 <label class="field-label" for="crop-x">Crop X (px)</label>
                                 <input id="crop-x" type="number" min="0" max="1279" class="@InputClass("cropX", mono: true)" @bind="_cropX" />
-                                @if (GetError("cropX") is { } errX)
+                                @if (HasError("cropX"))
                                 {
-                                    <p class="field-error">@errX</p>
+                                    <p class="field-error">@GetError("cropX")</p>
                                 }
                             </div>
                             <div>
                                 <label class="field-label" for="crop-y">Crop Y (px)</label>
                                 <input id="crop-y" type="number" min="0" max="5999" class="@InputClass("cropY", mono: true)" @bind="_cropY" />
-                                @if (GetError("cropY") is { } errY)
+                                @if (HasError("cropY"))
                                 {
-                                    <p class="field-error">@errY</p>
+                                    <p class="field-error">@GetError("cropY")</p>
                                 }
                             </div>
                             <div>
                                 <label class="field-label" for="crop-w">Width (px)</label>
                                 <input id="crop-w" type="number" min="1" max="1280" class="@InputClass("cropW", mono: true)" @bind="_cropW" />
-                                @if (GetError("cropW") is { } errW)
+                                @if (HasError("cropW"))
                                 {
-                                    <p class="field-error">@errW</p>
+                                    <p class="field-error">@GetError("cropW")</p>
                                 }
                             </div>
                             <div>
                                 <label class="field-label" for="crop-h">Height (px)</label>
                                 <input id="crop-h" type="number" min="1" max="6000" class="@InputClass("cropH", mono: true)" @bind="_cropH" />
-                                @if (GetError("cropH") is { } errH)
+                                @if (HasError("cropH"))
                                 {
-                                    <p class="field-error">@errH</p>
+                                    <p class="field-error">@GetError("cropH")</p>
                                 }
                             </div>
                         </div>
@@ -210,9 +210,9 @@
                                        placeholder="e.g. main, #pricing-card, or .product-price"
                                        @bind="_cssSelector"
                                        @bind:event="oninput" />
-                                @if (GetError("cssSelector") is { } selErr)
+                                @if (HasError("cssSelector"))
                                 {
-                                    <p class="field-error">@selErr</p>
+                                    <p class="field-error">@GetError("cssSelector")</p>
                                 }
                             </div>
 
@@ -286,9 +286,9 @@
                                max="10080"
                                class="@InputClass("intervalMinutes", mono: true)"
                                @bind="_intervalMinutes" />
-                        @if (GetError("intervalMinutes") is { } intErr)
+                        @if (HasError("intervalMinutes"))
                         {
-                            <p class="field-error">@intErr</p>
+                            <p class="field-error">@GetError("intervalMinutes")</p>
                         }
                     </div>
 
@@ -301,9 +301,9 @@
                                step="0.05"
                                class="@InputClass("pixelThresholdPercent", mono: true)"
                                @bind="_pixelThresholdPercent" />
-                        @if (GetError("pixelThresholdPercent") is { } thrErr)
+                        @if (HasError("pixelThresholdPercent"))
                         {
-                            <p class="field-error">@thrErr</p>
+                            <p class="field-error">@GetError("pixelThresholdPercent")</p>
                         }
                     </div>
 
@@ -323,9 +323,9 @@
                                class="@InputClass("recipientEmailOverride")"
                                placeholder="Leave blank to use ALERT_EMAIL from .env"
                                @bind="_recipientEmailOverride" />
-                        @if (GetError("recipientEmailOverride") is { } emailErr)
+                        @if (HasError("recipientEmailOverride"))
                         {
-                            <p class="field-error">@emailErr</p>
+                            <p class="field-error">@GetError("recipientEmailOverride")</p>
                         }
                     </div>
 
