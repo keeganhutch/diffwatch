@@ -96,7 +96,7 @@ public static class DiffServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.TryAddSingleton<IPixelDiffService, StubPixelDiffService>();
+        services.TryAddSingleton<IPixelDiffService, SkiaPixelDiffService>();
         services.TryAddSingleton<IDomDiffService, DiffPlexDomDiffService>();
         services.TryAddSingleton<IDualDiffEngine, DualDiffEngine>();
         return services;
