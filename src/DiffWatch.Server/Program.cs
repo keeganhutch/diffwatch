@@ -6,6 +6,7 @@ using DiffWatch.Server.Configuration;
 using DiffWatch.Server.Data;
 using DiffWatch.Server.Api;
 using DiffWatch.Server.Services.Storage;
+using DiffWatch.Server.Services.Workers;
 using DiffWatch.Shared.DTOs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -18,6 +19,7 @@ builder.Services.AddDiffWatchStorage();
 builder.Services.AddDiffWatchDiff();
 builder.Services.AddDiffWatchAi();
 builder.Services.AddDiffWatchAlerting();
+builder.Services.AddDiffWatchWorkers();
 builder.Services.AddDbContextFactory<DiffWatchDbContext>((sp, options) =>
 {
     var dbOptions = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;

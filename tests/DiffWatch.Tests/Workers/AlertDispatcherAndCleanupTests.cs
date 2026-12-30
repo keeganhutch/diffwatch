@@ -22,6 +22,7 @@ public sealed class AlertDispatcherAndCleanupTests : IDisposable
     private readonly PostgresDatabaseFixture _fixture;
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), $"diffwatch-alerts-{Guid.NewGuid():N}");
     private readonly LocalFileSnapshotStore _snapshotStore;
+    private readonly DiskPreviewCache _previewCache;
     private readonly WorkerLeaseStore _leaseStore;
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero));
 
@@ -29,9 +30,9 @@ public sealed class AlertDispatcherAndCleanupTests : IDisposable
     {
         _fixture = fixture;
         Directory.CreateDirectory(_tempRoot);
-        _snapshotStore = new LocalFileSnapshotStore(
-            Options.Create(new RuntimeOptions { SnapshotStoragePath = _tempRoot }),
-            NullLogger<LocalFileSnapshotStore>.Instance);
+        var runtimeOptions = Options.Create(new RuntimeOptions { SnapshotStoragePath = _tempRoot });
+        _snapshotStore = new LocalFileSnapshotStore(runtimeOptions, NullLogger<LocalFileSnapshotStore>.Instance);
+        _previewCache = new DiskPreviewCache(runtimeOptions, _clock, NullLogger<DiskPreviewCache>.Instance);
         _leaseStore = new WorkerLeaseStore(fixture.DbContextFactory);
     }
 
@@ -51,6 +52,9 @@ public sealed class AlertDispatcherAndCleanupTests : IDisposable
 
     private AlertDispatcherWorker CreateWorker(FakeEmailSender emailSender) =>
         new(_leaseStore, _fixture.DbContextFactory, _snapshotStore, emailSender, _clock, NullLogger<AlertDispatcherWorker>.Instance);
+
+    private SnapshotCleanupWorker CreateCleanupWorker() =>
+        new(_fixture.DbContextFactory, _snapshotStore, _previewCache, _clock, NullLogger<SnapshotCleanupWorker>.Instance);
 
     private Watch CreateWatch(bool enabled = true, int consecutiveFailures = 0)
     {
@@ -105,7 +109,6 @@ public sealed class AlertDispatcherAndCleanupTests : IDisposable
         return await db.AlertDeliveries.SingleAsync(a => a.Id == alertId, Ct);
     }
 
-    // sends a change alert with inline overlay PNG and text diff excerpt reconstructed from TextDiffJson
     [Fact]
     public async Task AlertDispatcher_ChangeAlert_SendsOverlayPngAndTextExcerptAndMarksSent()
     {
@@ -271,6 +274,144 @@ public sealed class AlertDispatcherAndCleanupTests : IDisposable
 
         _clock.Advance(TimeSpan.FromHours(1));
         Assert.False(await worker1.ProcessNextDueAlertAsync(Ct));
+    }
+
+    [Fact]
+    public async Task SnapshotCleanup_PrunesExpiredPreviews_AndKeepsActivePreviews()
+    {
+        await ResetTablesAsync();
+        var expiredId = await _previewCache.StoreAsync(SampleOverlayPng, TimeSpan.FromMinutes(2), Ct);
+        var activeId = await _previewCache.StoreAsync(SampleOverlayPng, TimeSpan.FromMinutes(15), Ct);
+
+        _clock.Advance(TimeSpan.FromMinutes(3));
+        var result = await CreateCleanupWorker().RunCleanupPassAsync(Ct);
+
+        Assert.Equal(1, result.PrunedPreviews);
+        Assert.Null(_previewCache.TryOpenRead(expiredId));
+        await using var activeStream = _previewCache.TryOpenRead(activeId);
+        Assert.NotNull(activeStream);
+    }
+
+    // pins the oldest run as active baseline to verify retention keeps its snapshot while pruning its old diff overlay
+    [Fact]
+    public async Task SnapshotCleanup_EnforcesRetentionLimit_WhilePreservingActiveBaseline()
+    {
+        await ResetTablesAsync();
+        var now = _clock.GetUtcNow();
+        var watch = CreateWatch();
+        var totalRuns = RuntimeOptions.RetentionChangedRuns + 3;
+        var runs = new List<CheckRun>(totalRuns);
+
+        using (var batch = _snapshotStore.BeginWriteBatch())
+        {
+            for (var i = 0; i < totalRuns; i++)
+            {
+                var runId = Guid.NewGuid();
+                runs.Add(new CheckRun
+                {
+                    Id = runId,
+                    WatchId = watch.Id,
+                    Status = i % 2 == 0 ? CheckRunStatus.Changed : CheckRunStatus.ChangedFiltered,
+                    SnapshotPath = await batch.SaveSnapshotAsync(watch.Id, runId, SampleOverlayPng, Ct),
+                    DiffImagePath = await batch.SaveDiffOverlayAsync(watch.Id, runId, SampleOverlayPng, Ct),
+                    DurationMs = 100,
+                    CreatedAt = now.AddMinutes(i)
+                });
+            }
+
+            batch.Keep();
+        }
+
+        var baselineRun = runs[0];
+        await using (var db = _fixture.CreateDbContext())
+        {
+            db.Watches.Add(watch);
+            db.CheckRuns.AddRange(runs);
+            await db.SaveChangesAsync(Ct);
+
+            // set baseline FK after both rows exist to avoid an EF circular insert dependency
+            watch.BaselineRunId = baselineRun.Id;
+            watch.BaselineSnapshotPath = baselineRun.SnapshotPath;
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var result = await CreateCleanupWorker().RunCleanupPassAsync(Ct);
+
+        // 2 old non-baseline runs (snapshot + diff) + baseline run's diff overlay = 5
+        Assert.Equal(5, result.PrunedRetentionFiles);
+
+        await using var verifyDb = _fixture.CreateDbContext();
+        var dbRuns = await verifyDb.CheckRuns
+            .AsNoTracking()
+            .Where(r => r.WatchId == watch.Id)
+            .ToDictionaryAsync(r => r.Id, Ct);
+
+        Assert.Equal(baselineRun.SnapshotPath, dbRuns[baselineRun.Id].SnapshotPath);
+        Assert.Null(dbRuns[baselineRun.Id].DiffImagePath);
+        Assert.True(_snapshotStore.Exists(baselineRun.SnapshotPath!));
+        Assert.False(_snapshotStore.Exists(baselineRun.DiffImagePath!));
+
+        foreach (var oldRun in runs.Skip(1).Take(2))
+        {
+            Assert.Null(dbRuns[oldRun.Id].SnapshotPath);
+            Assert.Null(dbRuns[oldRun.Id].DiffImagePath);
+            Assert.False(_snapshotStore.Exists(oldRun.SnapshotPath!));
+            Assert.False(_snapshotStore.Exists(oldRun.DiffImagePath!));
+        }
+
+        foreach (var retained in runs.Skip(3))
+        {
+            Assert.Equal(retained.SnapshotPath, dbRuns[retained.Id].SnapshotPath);
+            Assert.Equal(retained.DiffImagePath, dbRuns[retained.Id].DiffImagePath);
+            Assert.True(_snapshotStore.Exists(retained.SnapshotPath!));
+            Assert.True(_snapshotStore.Exists(retained.DiffImagePath!));
+        }
+    }
+
+    [Fact]
+    public async Task SnapshotCleanup_DeletesOldOrphans_AndSkipsGraceWindowPreviewsAndTempFiles()
+    {
+        await ResetTablesAsync();
+        var now = _clock.GetUtcNow();
+        var watch = CreateWatch();
+
+        string baselinePath, oldOrphanPath, recentOrphanPath;
+        using (var batch = _snapshotStore.BeginWriteBatch())
+        {
+            baselinePath = await batch.SaveSnapshotAsync(watch.Id, Guid.NewGuid(), SampleOverlayPng, Ct);
+            oldOrphanPath = await batch.SaveSnapshotAsync(watch.Id, Guid.NewGuid(), SampleOverlayPng, Ct);
+            recentOrphanPath = await batch.SaveSnapshotAsync(watch.Id, Guid.NewGuid(), SampleOverlayPng, Ct);
+            batch.Keep();
+        }
+
+        var oldTempFullPath = Path.Combine(_tempRoot, watch.Id.ToString("D"), "in-flight.png.tmp");
+        await File.WriteAllBytesAsync(oldTempFullPath, SampleOverlayPng, Ct);
+        var activePreviewId = await _previewCache.StoreAsync(SampleOverlayPng, TimeSpan.FromMinutes(15), Ct);
+
+        // set mtimes relative to FakeTimeProvider so the grace-window check ignores wall clock
+        var olderThanGrace = now.AddMinutes(-10).UtcDateTime;
+        var insideGrace = now.AddMinutes(-1).UtcDateTime;
+        File.SetLastWriteTimeUtc(Path.Combine(_tempRoot, baselinePath), olderThanGrace);
+        File.SetLastWriteTimeUtc(Path.Combine(_tempRoot, oldOrphanPath), olderThanGrace);
+        File.SetLastWriteTimeUtc(Path.Combine(_tempRoot, recentOrphanPath), insideGrace);
+        File.SetLastWriteTimeUtc(oldTempFullPath, olderThanGrace);
+
+        watch.BaselineSnapshotPath = baselinePath;
+        await using (var db = _fixture.CreateDbContext())
+        {
+            db.Watches.Add(watch);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var result = await CreateCleanupWorker().RunCleanupPassAsync(Ct);
+
+        Assert.Equal(1, result.DeletedOrphanFiles);
+        Assert.False(_snapshotStore.Exists(oldOrphanPath));
+        Assert.True(_snapshotStore.Exists(baselinePath));
+        Assert.True(_snapshotStore.Exists(recentOrphanPath));
+        Assert.True(File.Exists(oldTempFullPath));
+        await using var previewStream = _previewCache.TryOpenRead(activePreviewId);
+        Assert.NotNull(previewStream);
     }
 
     private sealed class FakeTimeProvider(DateTimeOffset start) : TimeProvider

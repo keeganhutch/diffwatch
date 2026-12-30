@@ -17,24 +17,17 @@ public sealed class AlertDispatcherWorker(
     ISnapshotStore snapshotStore,
     IEmailSender emailSender,
     TimeProvider timeProvider,
-    ILogger<AlertDispatcherWorker> logger,
-    TimeSpan? pollInterval = null,
-    TimeSpan? claimLockDuration = null,
-    TimeSpan? baseRetryDelay = null) : BackgroundService
+    ILogger<AlertDispatcherWorker> logger) : BackgroundService
 {
     public const int MaxAttempts = 5;
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan DefaultClaimLockDuration = TimeSpan.FromMinutes(2);
     public static readonly TimeSpan DefaultBaseRetryDelay = TimeSpan.FromSeconds(30);
 
-    private readonly TimeSpan _pollInterval = pollInterval ?? DefaultPollInterval;
-    private readonly TimeSpan _claimLockDuration = claimLockDuration ?? DefaultClaimLockDuration;
-    private readonly TimeSpan _baseRetryDelay = baseRetryDelay ?? DefaultBaseRetryDelay;
-
-    public TimeSpan CalculateBackoffDelay(int attemptCount)
+    private static TimeSpan CalculateBackoffDelay(int attemptCount)
     {
         var multiplier = 1 << Math.Clamp(attemptCount - 1, 0, 10);
-        return _baseRetryDelay * multiplier;
+        return DefaultBaseRetryDelay * multiplier;
     }
 
     // claims and processes a single due outbox alert; returns false when no alert is due
@@ -42,7 +35,7 @@ public sealed class AlertDispatcherWorker(
     {
         // ClaimNextDueAlertAsync atomically bumps attempt_count and pushes next_attempt_at forward as a lease
         var alertId = await leaseStore.ClaimNextDueAlertAsync(
-            _claimLockDuration, timeProvider.GetUtcNow(), cancellationToken);
+            DefaultClaimLockDuration, timeProvider.GetUtcNow(), cancellationToken);
         if (!alertId.HasValue)
         {
             return false;
@@ -105,17 +98,26 @@ public sealed class AlertDispatcherWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("AlertDispatcherWorker started (poll={PollMs}ms).", (int)_pollInterval.TotalMilliseconds);
+        logger.LogInformation("AlertDispatcherWorker started (poll={PollMs}ms).", (int)DefaultPollInterval.TotalMilliseconds);
 
+        using var timer = new PeriodicTimer(DefaultPollInterval);
         try
         {
-            await TryDrainDueAlertsAsync(stoppingToken);
-
-            using var timer = new PeriodicTimer(_pollInterval);
-            while (await timer.WaitForNextTickAsync(stoppingToken))
+            do
             {
-                await TryDrainDueAlertsAsync(stoppingToken);
+                try
+                {
+                    while (!stoppingToken.IsCancellationRequested && await ProcessNextDueAlertAsync(stoppingToken))
+                    {
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                {
+                    // keep the dispatcher loop alive across transient DB errors
+                    logger.LogError(ex, "AlertDispatcherWorker failed during dispatch tick.");
+                }
             }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -124,25 +126,6 @@ public sealed class AlertDispatcherWorker(
         finally
         {
             logger.LogInformation("AlertDispatcherWorker stopped.");
-        }
-    }
-
-    private async Task TryDrainDueAlertsAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            while (!stoppingToken.IsCancellationRequested && await ProcessNextDueAlertAsync(stoppingToken))
-            {
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            // keep the dispatcher loop alive across transient DB errors
-            logger.LogError(ex, "AlertDispatcherWorker failed during dispatch tick.");
         }
     }
 
@@ -199,16 +182,13 @@ public sealed class AlertDispatcherWorker(
 
         try
         {
-            await using var stream = snapshotStore.OpenRead(diffImagePath);
-            if (stream is null)
+            var bytes = await snapshotStore.ReadBytesAsync(diffImagePath, cancellationToken);
+            if (bytes is null)
             {
                 logger.LogWarning("Diff overlay '{DiffImagePath}' for alert {AlertId} was not found on disk; sending email without image.", diffImagePath, alertId);
-                return null;
             }
 
-            using var memoryStream = new MemoryStream();
-            await stream.CopyToAsync(memoryStream, cancellationToken);
-            return memoryStream.ToArray();
+            return bytes;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

@@ -14,15 +14,11 @@ public sealed class CheckSchedulerWorker(
     IOptions<RuntimeOptions> runtimeOptions,
     TimeProvider timeProvider,
     ILogger<CheckSchedulerWorker> logger,
-    TimeSpan? pollInterval = null,
-    TimeSpan? leaseDuration = null,
     string? workerId = null) : BackgroundService
 {
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(2);
     public static readonly TimeSpan DefaultLeaseDuration = TimeSpan.FromMinutes(4);
 
-    private readonly TimeSpan _pollInterval = pollInterval ?? DefaultPollInterval;
-    private readonly TimeSpan _leaseDuration = leaseDuration ?? DefaultLeaseDuration;
     private readonly string _workerId = string.IsNullOrWhiteSpace(workerId) ? $"scheduler-{Guid.NewGuid():N}" : workerId.Trim();
     private readonly SemaphoreSlim _slots = new(runtimeOptions.Value.MaxConcurrentChecks, runtimeOptions.Value.MaxConcurrentChecks);
     private readonly ConcurrentDictionary<Guid, Task> _inFlight = new();
@@ -38,7 +34,7 @@ public sealed class CheckSchedulerWorker(
             try
             {
                 watchId = await leaseStore.ClaimNextDueWatchAsync(
-                    _workerId, _leaseDuration, timeProvider.GetUtcNow(), cancellationToken);
+                    _workerId, DefaultLeaseDuration, timeProvider.GetUtcNow(), cancellationToken);
             }
             catch
             {
@@ -64,17 +60,24 @@ public sealed class CheckSchedulerWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("CheckSchedulerWorker {WorkerId} started (poll={PollMs}ms).", _workerId, (int)_pollInterval.TotalMilliseconds);
+        logger.LogInformation("CheckSchedulerWorker {WorkerId} started (poll={PollMs}ms).", _workerId, (int)DefaultPollInterval.TotalMilliseconds);
 
+        using var timer = new PeriodicTimer(DefaultPollInterval);
         try
         {
-            await TryDispatchTickAsync(stoppingToken);
-
-            using var timer = new PeriodicTimer(_pollInterval);
-            while (await timer.WaitForNextTickAsync(stoppingToken))
+            do
             {
-                await TryDispatchTickAsync(stoppingToken);
+                try
+                {
+                    await DispatchDueWatchesAsync(stoppingToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                {
+                    // keep the scheduler loop alive across transient DB errors
+                    logger.LogError(ex, "CheckSchedulerWorker {WorkerId} failed during dispatch tick.", _workerId);
+                }
             }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -84,23 +87,6 @@ public sealed class CheckSchedulerWorker(
         {
             await WaitForInFlightChecksAsync();
             logger.LogInformation("CheckSchedulerWorker {WorkerId} stopped.", _workerId);
-        }
-    }
-
-    private async Task TryDispatchTickAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await DispatchDueWatchesAsync(stoppingToken);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            // keep the scheduler loop alive across transient DB errors
-            logger.LogError(ex, "CheckSchedulerWorker {WorkerId} failed during dispatch tick.", _workerId);
         }
     }
 

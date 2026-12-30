@@ -30,14 +30,21 @@ public interface ISnapshotStore
     ISnapshotWriteBatch BeginWriteBatch();
 
     Stream? OpenRead(string relativePath);
+    Task<byte[]?> ReadBytesAsync(string relativePath, CancellationToken cancellationToken = default);
     bool Exists(string relativePath);
-    void DeleteIfExists(string relativePath);
+    bool DeleteIfExists(string relativePath);
+    IEnumerable<string> EnumerateStoredRelativePaths(DateTimeOffset? modifiedBeforeUtc = null);
 }
 
 public sealed class LocalFileSnapshotStore : ISnapshotStore
 {
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
+
     private readonly string _rootPath;
     private readonly string _rootWithSeparator;
+    private readonly string _previewPrefix;
     private readonly ILogger<LocalFileSnapshotStore> _logger;
 
     public LocalFileSnapshotStore(
@@ -54,9 +61,8 @@ public sealed class LocalFileSnapshotStore : ISnapshotStore
         }
 
         _rootPath = Path.GetFullPath(configuredPath);
-        _rootWithSeparator = _rootPath.EndsWith(Path.DirectorySeparatorChar)
-            ? _rootPath
-            : _rootPath + Path.DirectorySeparatorChar;
+        _rootWithSeparator = EnsureTrailingSeparator(_rootPath);
+        _previewPrefix = EnsureTrailingSeparator(Path.GetFullPath(runtimeOptions.Value.PreviewStoragePath));
         _logger = logger;
     }
 
@@ -80,17 +86,71 @@ public sealed class LocalFileSnapshotStore : ISnapshotStore
         return TryOpenReadStream(fullPath);
     }
 
+    public async Task<byte[]?> ReadBytesAsync(string relativePath, CancellationToken cancellationToken = default)
+    {
+        var fullPath = ResolveSafeFullPath(relativePath);
+        try
+        {
+            return await File.ReadAllBytesAsync(fullPath, cancellationToken);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
     public bool Exists(string relativePath)
     {
         var fullPath = ResolveSafeFullPath(relativePath);
         return File.Exists(fullPath);
     }
 
-    public void DeleteIfExists(string relativePath)
+    public bool DeleteIfExists(string relativePath)
     {
         var fullPath = ResolveSafeFullPath(relativePath);
-        TryDeleteFile(fullPath);
+        return TryDeleteFile(fullPath, _logger, "snapshot");
     }
+
+    // lists stored snapshot/overlay paths, skipping the preview cache and in-flight .tmp files
+    public IEnumerable<string> EnumerateStoredRelativePaths(DateTimeOffset? modifiedBeforeUtc = null)
+    {
+        if (!Directory.Exists(_rootPath))
+        {
+            return [];
+        }
+
+        var cutoffUtc = modifiedBeforeUtc?.UtcDateTime;
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+        var results = new List<string>();
+
+        foreach (var filePath in Directory.EnumerateFiles(_rootPath, "*", options))
+        {
+            if (filePath.StartsWith(_previewPrefix, PathComparison)
+                || filePath.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (cutoffUtc.HasValue && File.GetLastWriteTimeUtc(filePath) > cutoffUtc.Value)
+                {
+                    continue;
+                }
+
+                results.Add(Path.GetRelativePath(_rootPath, filePath).Replace('\\', '/'));
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // file disappeared during concurrent cleanup or delete
+            }
+        }
+
+        return results;
+    }
+
+    private static string EnsureTrailingSeparator(string path) =>
+        Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar;
 
     // blocks rooted paths, traversal segments, backslashes, and anything escaping SnapshotStoragePath
     internal string ResolveSafeFullPath(string relativePath)
@@ -116,11 +176,7 @@ public sealed class LocalFileSnapshotStore : ISnapshotStore
         var combined = Path.Combine([_rootPath, .. segments]);
         var fullPath = Path.GetFullPath(combined);
 
-        var comparison = OperatingSystem.IsWindows()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-
-        if (!fullPath.StartsWith(_rootWithSeparator, comparison))
+        if (!fullPath.StartsWith(_rootWithSeparator, PathComparison))
         {
             throw new ArgumentException($"Snapshot path '{relativePath}' escapes storage root.", nameof(relativePath));
         }

@@ -75,7 +75,7 @@ public sealed class CheckExecutionService(
         byte[]? baselinePng = null;
         if (!isInitialBaseline)
         {
-            baselinePng = await ReadSnapshotBytesAsync(initialWatch.BaselineSnapshotPath!, cancellationToken);
+            baselinePng = await snapshotStore.ReadBytesAsync(initialWatch.BaselineSnapshotPath!, cancellationToken);
             if (baselinePng is null)
             {
                 // self-heal if a baseline file was deleted externally instead of failing forever
@@ -157,19 +157,6 @@ public sealed class CheckExecutionService(
         }
 
         return (null, lastError);
-    }
-
-    private async Task<byte[]?> ReadSnapshotBytesAsync(string relativePath, CancellationToken cancellationToken)
-    {
-        await using var stream = snapshotStore.OpenRead(relativePath);
-        if (stream is null)
-        {
-            return null;
-        }
-
-        using var memoryStream = new MemoryStream();
-        await stream.CopyToAsync(memoryStream, cancellationToken);
-        return memoryStream.ToArray();
     }
 
     // writes PNGs before committing the DB transaction; Dispose() removes newly written files if commit fails
@@ -382,6 +369,7 @@ public static class WorkerServiceCollectionExtensions
         services.TryAddSingleton<ICheckExecutionService, CheckExecutionService>();
         services.AddHostedService<CheckSchedulerWorker>();
         services.AddHostedService<AlertDispatcherWorker>();
+        services.AddHostedService<SnapshotCleanupWorker>();
         return services;
     }
 }
