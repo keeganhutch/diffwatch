@@ -381,6 +381,7 @@ public static class WorkerServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<ICheckExecutionService, CheckExecutionService>();
         services.AddHostedService<CheckSchedulerWorker>();
+        services.AddHostedService<AlertDispatcherWorker>();
         return services;
     }
 }

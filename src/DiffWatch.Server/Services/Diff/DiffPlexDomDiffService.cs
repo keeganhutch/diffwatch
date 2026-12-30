@@ -149,6 +149,24 @@ public sealed partial class DiffPlexDomDiffService : IDomDiffService
         return result.Count == 0 ? null : result;
     }
 
+    public static string? BuildSummaryExcerptFromJson(string? diffJson)
+    {
+        if (string.IsNullOrWhiteSpace(diffJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            var lines = JsonSerializer.Deserialize<List<TextDiffLineDto>>(diffJson, JsonOptions);
+            return lines is null ? null : BuildSummaryExcerpt(lines);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static string? BuildSummaryExcerpt(List<TextDiffLineDto> lines)
     {
         var changedLines = new List<string>();
