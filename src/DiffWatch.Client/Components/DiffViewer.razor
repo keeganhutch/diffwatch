@@ -1,3 +1,5 @@
+@implements IAsyncDisposable
+
 <div class="inspector-panel">
     @if (IsLoading)
     {
@@ -41,7 +43,21 @@
             @if (IsDiffRun(Run))
             {
                 <div class="segmented">
-                    <button type="button" class="seg-btn active">Overlay</button>
+                    <button type="button"
+                            class="seg-btn @(_diffMode == DiffMode.Overlay ? "active" : null)"
+                            @onclick="() => _diffMode = DiffMode.Overlay">
+                        Overlay
+                    </button>
+                    <button type="button"
+                            class="seg-btn @(_diffMode == DiffMode.SideBySide ? "active" : null)"
+                            @onclick="() => _diffMode = DiffMode.SideBySide">
+                        Side by side
+                    </button>
+                    <button type="button"
+                            class="seg-btn @(_diffMode == DiffMode.Curtain ? "active" : null)"
+                            @onclick="() => _diffMode = DiffMode.Curtain">
+                        Curtain
+                    </button>
                 </div>
             }
             else if (Run.Status == CheckRunStatus.Baseline)
@@ -149,10 +165,11 @@
                 </div>
             </div>
         }
-        else
+        else if (_diffMode == DiffMode.Overlay)
         {
             var hasOverlay = !string.IsNullOrWhiteSpace(Run.DiffImageUrl);
             var imageUrl = hasOverlay ? Run.DiffImageUrl! : Run.SnapshotUrl!;
+            var overlayDimsText = FormatOverlayDimensions();
 
             <div class="stage-toolbar">
                 @if (hasOverlay)
@@ -163,12 +180,141 @@
                 {
                     <span>Captured snapshot</span>
                 }
+                @if (!string.IsNullOrWhiteSpace(overlayDimsText))
+                {
+                    <span class="tabular">@overlayDimsText</span>
+                }
             </div>
 
             <div class="stage-body">
-                <img src="@imageUrl"
+                <img @key="@($"{Run.Id:D}-overlay")"
+                     @ref="_overlayImgRef"
+                     src="@imageUrl"
                      alt="@(hasOverlay ? "Perceptual pixel diff overlay" : "Captured snapshot")"
-                     class="stage-img" />
+                     class="stage-img"
+                     @onload="HandleOverlayImageLoadedAsync" />
+            </div>
+        }
+        else if (!HasComparisonPair(Run))
+        {
+            <div class="edge-stage">
+                <div class="edge-notice">
+                    <h2>Before/after pair unavailable</h2>
+                    <p>The previous baseline snapshot is no longer stored on disk for direct comparison.</p>
+                </div>
+                <div class="header-actions">
+                    <button type="button" class="btn btn-primary btn-compact" @onclick="() => _diffMode = DiffMode.Overlay">
+                        View overlay
+                    </button>
+                </div>
+            </div>
+        }
+        else if (_diffMode == DiffMode.SideBySide)
+        {
+            var dimensionSummary = FormatDimensionComparison();
+            var frameStyle = GetComparisonFrameStyle();
+
+            <div class="stage-toolbar">
+                <span>Top-left aligned</span>
+                @if (!string.IsNullOrWhiteSpace(dimensionSummary))
+                {
+                    <span class="tabular">@dimensionSummary</span>
+                }
+            </div>
+
+            <div class="stage-body">
+                <div class="sbs-grid">
+                    <div class="sbs-pane">
+                        <div class="pane-head">
+                            <span class="pane-title">Before</span>
+                            @if (_beforeDims.HasValue)
+                            {
+                                <span class="pane-dims tabular">@FormatDimensions(_beforeDims.Value)</span>
+                            }
+                        </div>
+                        <div class="sbs-frame" style="@frameStyle">
+                            <img @key="@($"{Run.Id:D}-sbs-before")"
+                                 @ref="_beforeImgRef"
+                                 src="@Run.PreviousSnapshotUrl"
+                                 alt="Previous baseline snapshot"
+                                 style="@GetScaledImageStyle(_beforeDims)"
+                                 @onload="HandleBeforeImageLoadedAsync" />
+                        </div>
+                    </div>
+
+                    <div class="sbs-pane">
+                        <div class="pane-head">
+                            <span class="pane-title">After</span>
+                            @if (_afterDims.HasValue)
+                            {
+                                <span class="pane-dims tabular">@FormatDimensions(_afterDims.Value)</span>
+                            }
+                        </div>
+                        <div class="sbs-frame" style="@frameStyle">
+                            <img @key="@($"{Run.Id:D}-sbs-after")"
+                                 @ref="_afterImgRef"
+                                 src="@Run.SnapshotUrl"
+                                 alt="Captured snapshot"
+                                 style="@GetScaledImageStyle(_afterDims)"
+                                 @onload="HandleAfterImageLoadedAsync" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="stage-body">
+                <div class="curtain-shell">
+                    <div class="curtain-head">
+                        <span class="curtain-head-label">
+                            Before
+                            @if (_beforeDims.HasValue)
+                            {
+                                <span class="curtain-head-dims tabular">(@(_beforeDims.Value.Width) &times; @(_beforeDims.Value.Height))</span>
+                            }
+                        </span>
+                        <span class="mono" @ref="_curtainReadoutRef">50%</span>
+                        <span class="curtain-head-label">
+                            After
+                            @if (_afterDims.HasValue)
+                            {
+                                <span class="curtain-head-dims tabular">(@(_afterDims.Value.Width) &times; @(_afterDims.Value.Height))</span>
+                            }
+                        </span>
+                    </div>
+
+                    <div @key="@($"{Run.Id:D}-curtain")"
+                         @ref="_curtainStageRef"
+                         class="curtain-stage"
+                         tabindex="0"
+                         style="@GetComparisonFrameStyle()">
+                        <div class="curtain-frame">
+                            <img @key="@($"{Run.Id:D}-curtain-before")"
+                                 @ref="_beforeImgRef"
+                                 src="@Run.PreviousSnapshotUrl"
+                                 alt="Previous baseline snapshot"
+                                 class="curtain-layer"
+                                 style="@GetScaledImageStyle(_beforeDims)"
+                                 @onload="HandleBeforeImageLoadedAsync" />
+
+                            <div class="curtain-after-wrap">
+                                <img @key="@($"{Run.Id:D}-curtain-after")"
+                                     @ref="_afterImgRef"
+                                     src="@Run.SnapshotUrl"
+                                     alt="Captured snapshot"
+                                     style="@GetScaledImageStyle(_afterDims)"
+                                     @onload="HandleAfterImageLoadedAsync" />
+                            </div>
+
+                            <div class="curtain-divider"></div>
+                        </div>
+
+                        <div class="curtain-handle">
+                            <CurtainHandleIcon />
+                        </div>
+                    </div>
+                </div>
             </div>
         }
     }
