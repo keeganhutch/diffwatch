@@ -17,19 +17,19 @@
     </div>
 
     <div>
-        <span class="@GetStatusPillClass(Watch)">@FormatStatusPill(Watch)</span>
+        <span class="@RunFormatting.GetStatusPillClass(Watch.LatestRunStatus)">@RunFormatting.FormatStatusPill(Watch.LatestRunStatus, Watch.LatestPixelDiffPercent)</span>
     </div>
 
     <div class="sched">
         @if (Watch.IsAutoPaused)
         {
             <span class="sched-state-err">Auto-paused</span>
-            <div class="sub">@Watch.ConsecutiveFailures @(Watch.ConsecutiveFailures == 1 ? "failure" : "failures") · @FormatTimestamp(Watch.LatestRunAt)</div>
+            <div class="sub">@Watch.ConsecutiveFailures @(Watch.ConsecutiveFailures == 1 ? "failure" : "failures") · @RunFormatting.FormatRelativeTime(Watch.LatestRunAt)</div>
         }
         else if (!Watch.Enabled)
         {
             <span class="sched-state-muted">Paused</span>
-            <div class="sub">Every @($"{Watch.IntervalMinutes}m") · @FormatTimestamp(Watch.LatestRunAt)</div>
+            <div class="sub">Every @($"{Watch.IntervalMinutes}m") · @RunFormatting.FormatRelativeTime(Watch.LatestRunAt)</div>
         }
         else if (Watch.IsRunning)
         {
@@ -39,7 +39,7 @@
         else
         {
             <span>Every @($"{Watch.IntervalMinutes}m")</span>
-            <div class="sub">@FormatTimestamp(Watch.LatestRunAt) · next @FormatTimestamp(Watch.NextRunAt)</div>
+            <div class="sub">@RunFormatting.FormatRelativeTime(Watch.LatestRunAt) · next @RunFormatting.FormatRelativeTime(Watch.NextRunAt)</div>
         }
     </div>
 
@@ -151,62 +151,5 @@
         return watch.LatestRunStatus == CheckRunStatus.Changed
             ? "dot dot-warn"
             : "dot dot-neutral";
-    }
-
-    private static string GetStatusPillClass(WatchSummaryDto watch) => watch.LatestRunStatus switch
-    {
-        CheckRunStatus.Failed => "pill pill-err tabular",
-        CheckRunStatus.Changed => "pill pill-warn tabular",
-        CheckRunStatus.ChangedFiltered => "pill pill-filtered tabular",
-        _ => "pill pill-neutral tabular"
-    };
-
-    private static string FormatStatusPill(WatchSummaryDto watch) => watch.LatestRunStatus switch
-    {
-        CheckRunStatus.Failed => "Failed",
-        CheckRunStatus.Changed => watch.LatestPixelDiffPercent.HasValue
-            ? $"Changed · {watch.LatestPixelDiffPercent.Value:0.00}%"
-            : "Changed",
-        CheckRunStatus.Unchanged => watch.LatestPixelDiffPercent.HasValue
-            ? $"Unchanged · {watch.LatestPixelDiffPercent.Value:0.00}%"
-            : "Unchanged",
-        CheckRunStatus.ChangedFiltered => watch.LatestPixelDiffPercent.HasValue
-            ? $"Filtered · {watch.LatestPixelDiffPercent.Value:0.00}%"
-            : "Filtered",
-        CheckRunStatus.Baseline => "Baseline",
-        _ => "Pending"
-    };
-
-    private static string FormatTimestamp(DateTimeOffset? value)
-    {
-        if (!value.HasValue)
-        {
-            return "never";
-        }
-
-        var local = value.Value.ToLocalTime();
-        var delta = DateTimeOffset.UtcNow - value.Value;
-        var absDelta = delta.Duration();
-
-        if (absDelta < TimeSpan.FromSeconds(45))
-        {
-            return delta.TotalSeconds >= 0 ? "just now" : "in <1m";
-        }
-
-        if (absDelta < TimeSpan.FromHours(1))
-        {
-            var mins = Math.Max(1, (int)Math.Round(absDelta.TotalMinutes));
-            return delta.TotalSeconds >= 0 ? $"{mins}m ago" : $"in {mins}m";
-        }
-
-        if (absDelta < TimeSpan.FromHours(24))
-        {
-            var hrs = Math.Max(1, (int)Math.Round(absDelta.TotalHours));
-            return delta.TotalSeconds >= 0 ? $"{hrs}h ago" : $"in {hrs}h";
-        }
-
-        return local.Date == DateTime.Now.Date.AddDays(-1)
-            ? "Yesterday"
-            : local.ToString("MMM d");
     }
 }

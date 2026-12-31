@@ -88,6 +88,77 @@ public sealed class DiffWatchApiClientTests
         Assert.Equal(["POST /api/preview", "POST /api/preview/test-selector", "POST /api/settings/test-email"], calls);
     }
 
+    // verifies run history query params and single-run detail deserialization
+    [Fact]
+    public async Task RunEndpoints_FormatPaginationQueryAndParseDtos()
+    {
+        var watchId = Guid.NewGuid();
+        var runId = Guid.NewGuid();
+        var createdAt = new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
+        var calls = new List<string>();
+
+        var summary = new CheckRunSummaryDto(
+            Id: runId,
+            WatchId: watchId,
+            Status: CheckRunStatus.Changed,
+            PixelDiffPercent: 1.84,
+            SnapshotUrl: $"/api/artifacts/{watchId:D}/{runId:D}.png",
+            DiffImageUrl: $"/api/artifacts/{watchId:D}/{runId:D}_diff.png",
+            AiSummary: "Pro price changed.",
+            AiShouldAlert: true,
+            ErrorMessage: null,
+            DurationMs: 1420,
+            CreatedAt: createdAt);
+
+        var detail = new CheckRunDetailDto(
+            Id: runId,
+            WatchId: watchId,
+            Status: CheckRunStatus.Changed,
+            PixelDiffPercent: 1.84,
+            SnapshotUrl: summary.SnapshotUrl,
+            DiffImageUrl: summary.DiffImageUrl,
+            PreviousSnapshotUrl: $"/api/artifacts/{watchId:D}/prev.png",
+            ExtractedText: "Pro $49/mo",
+            TextDiffJson: "[]",
+            AiSummary: summary.AiSummary,
+            AiShouldAlert: true,
+            ErrorMessage: null,
+            DurationMs: 1420,
+            CreatedAt: createdAt);
+
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            calls.Add($"{req.Method} {req.RequestUri!.PathAndQuery}");
+            if (req.RequestUri.AbsolutePath == $"/api/watches/{watchId:D}/runs")
+            {
+                return JsonResponse(JsonSerializer.Serialize(new[] { summary }));
+            }
+
+            if (req.RequestUri.AbsolutePath == $"/api/runs/{runId:D}")
+            {
+                return JsonResponse(JsonSerializer.Serialize(detail));
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var client = new DiffWatchApiClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost") });
+
+        var defaultRuns = await client.GetWatchRunsAsync(watchId, ct: Ct);
+        var pagedRuns = await client.GetWatchRunsAsync(watchId, limit: 11, offset: 10, ct: Ct);
+        var loadedDetail = await client.GetRunAsync(runId, Ct);
+
+        Assert.Single(defaultRuns);
+        Assert.Equal(runId, pagedRuns[0].Id);
+        Assert.Equal(detail.PreviousSnapshotUrl, loadedDetail.PreviousSnapshotUrl);
+        Assert.Equal(
+        [
+            $"GET /api/watches/{watchId:D}/runs",
+            $"GET /api/watches/{watchId:D}/runs?limit=11&offset=10",
+            $"GET /api/runs/{runId:D}"
+        ], calls);
+    }
+
     // parses both ValidationProblem field errors and standard ProblemDetails responses
     [Fact]
     public async Task EnsureSuccessAsync_ParsesValidationProblemAndProblemDetails()
