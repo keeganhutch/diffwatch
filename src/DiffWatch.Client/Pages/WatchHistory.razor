@@ -1,16 +1,332 @@
 @page "/watches/{Id:guid}/runs"
 
-<PageTitle>Run history - DiffWatch</PageTitle>
+<PageTitle>@(_watch is not null ? $"{_watch.Name} · Run history - DiffWatch" : "Run history - DiffWatch")</PageTitle>
 
-<section>
-    <div class="page-header">
-        <h1>Run history</h1>
-        <a href="/" class="btn">&larr; Back</a>
-    </div>
-
-    <p>WIP</p>
-</section>
-
-@code {
-    [Parameter] public Guid Id { get; set; }
+@if (_menuOpen)
+{
+    <div class="menu-backdrop" @onclick="() => _menuOpen = false"></div>
 }
+
+<section @onkeydown="HandleKeyDown">
+    @if (_loading)
+    {
+        <div class="state-card">
+            <span class="spinner spinner-lg"></span>
+            <span>Loading watch history...</span>
+        </div>
+    }
+    else if (_notFound)
+    {
+        <div class="not-found-card">
+            <h2>Watch not found</h2>
+            <p>This watch may have been deleted or the URL is invalid.</p>
+            <a href="/" class="btn">&larr; Back to watches</a>
+        </div>
+    }
+    else if (_watch is null)
+    {
+        <div class="not-found-card">
+            <h2>Could not load watch</h2>
+            <p>@(_loadError ?? "An unexpected error occurred while loading this watch.")</p>
+            <div class="state-actions">
+                <a href="/" class="btn">&larr; Back to watches</a>
+                <button type="button" class="btn btn-primary" @onclick="LoadInitialAsync">Retry</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <header class="history-header">
+            <div class="watch-heading-block">
+                <div class="watch-title-row">
+                    <h1>@_watch.Name</h1>
+                    <span class="@GetWatchStatePillClass(_watch)">
+                        @if (_watch.IsRunning)
+                        {
+                            <span class="spinner"></span>
+                        }
+                        <span>@FormatWatchStateLabel(_watch)</span>
+                    </span>
+                </div>
+
+                <div class="watch-meta-line tabular">
+                    <a href="@_watch.Url" target="_blank" rel="noopener" class="watch-url-link mono">@_watch.Url</a>
+                    <span class="meta-sep url-sep">&middot;</span>
+                    <span class="watch-meta-specs">
+                        <span>@FormatSelectorMode(_watch)</span>
+                        <span>Every @($"{_watch.IntervalMinutes}m")</span>
+                        <span>Threshold @($"{_watch.PixelThresholdPercent:0.00}%")</span>
+                        <span>@FormatNextRunLabel(_watch)</span>
+                    </span>
+                </div>
+            </div>
+
+            <div class="header-actions">
+                <a href="/" class="btn">&larr; Watches</a>
+                <a href="@($"/watches/{_watch.Id:D}/edit")" class="btn">Edit</a>
+                <button type="button"
+                        class="btn btn-primary"
+                        disabled="@(_busyAction || _watch.IsRunning)"
+                        @onclick="CheckNowAsync">
+                    @(_watch.IsRunning ? "Checking..." : "Check now")
+                </button>
+
+                <div class="menu-cell @(_menuOpen ? "open" : null)">
+                    <button type="button"
+                            class="btn-icon"
+                            title="More actions"
+                            disabled="@_busyAction"
+                            @onclick="() => _menuOpen = !_menuOpen">
+                        &middot;&middot;&middot;
+                    </button>
+                    @if (_menuOpen)
+                    {
+                        <div class="menu-dropdown">
+                            @if (_watch.Enabled)
+                            {
+                                <button type="button"
+                                        class="menu-item"
+                                        disabled="@_busyAction"
+                                        @onclick="PauseWatchAsync">
+                                    Pause watch
+                                </button>
+                            }
+                            else
+                            {
+                                <button type="button"
+                                        class="menu-item"
+                                        disabled="@_busyAction"
+                                        @onclick="ResumeWatchAsync">
+                                    Resume watch
+                                </button>
+                            }
+                            <button type="button"
+                                    class="menu-item"
+                                    disabled="@_busyAction"
+                                    @onclick="ResetBaselineAsync">
+                                Reset baseline
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </header>
+
+        @if (!string.IsNullOrWhiteSpace(_successMessage))
+        {
+            <div class="banner banner-ok" role="status">
+                <span>@_successMessage</span>
+                <button type="button" class="banner-dismiss" @onclick="() => _successMessage = null">Dismiss</button>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        {
+            <div class="banner banner-err" role="alert">
+                <span>@_errorMessage</span>
+                <button type="button" class="banner-dismiss" @onclick="() => _errorMessage = null">Dismiss</button>
+            </div>
+        }
+
+        @if (_watch.IsAutoPaused)
+        {
+            var lastError = GetLatestFailureError();
+            <div class="banner banner-err auto-pause-banner" role="alert">
+                <div class="banner-copy">
+                    <span class="banner-title">
+                        Watch auto-paused after @_watch.ConsecutiveFailures @(_watch.ConsecutiveFailures == 1 ? "consecutive failure" : "consecutive failures")
+                    </span>
+                    @if (!string.IsNullOrWhiteSpace(lastError))
+                    {
+                        <span>Last error: @lastError</span>
+                    }
+                    else
+                    {
+                        <span>Fix the target URL or resume when the site recovers.</span>
+                    }
+                </div>
+                <div class="banner-actions">
+                    <button type="button"
+                            class="btn btn-compact"
+                            disabled="@_busyAction"
+                            @onclick="ResetBaselineAsync">
+                        Reset baseline
+                    </button>
+                    <button type="button"
+                            class="btn btn-primary btn-compact"
+                            disabled="@_busyAction"
+                            @onclick="ResumeWatchAsync">
+                        Resume watch
+                    </button>
+                </div>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_runsLoadError))
+        {
+            <div class="state-card">
+                <h2>Could not load run history</h2>
+                <p>@_runsLoadError</p>
+                <button type="button"
+                        class="btn btn-primary"
+                        disabled="@_loadingRuns"
+                        @onclick="RetryRunsAsync">
+                    @(_loadingRuns ? "Retrying..." : "Retry")
+                </button>
+            </div>
+        }
+        else if (_runs.Count == 0)
+        {
+            <div class="state-card">
+                <h2>Waiting for first baseline check</h2>
+                <button type="button"
+                        class="btn btn-primary"
+                        disabled="@(_busyAction || _watch.IsRunning)"
+                        @onclick="CheckNowAsync">
+                    @(_watch.IsRunning ? "Checking..." : "Check now")
+                </button>
+            </div>
+        }
+        else
+        {
+            var filteredRuns = GetFilteredRuns();
+
+            <div class="workspace">
+                <aside class="timeline-panel">
+                    <div class="timeline-top">
+                        <div class="timeline-top-row">
+                            <h2>Run history</h2>
+                            <span class="timeline-count tabular">@FormatTimelineCount(filteredRuns.Count)</span>
+                        </div>
+
+                        <div class="filter-tabs">
+                            @foreach (var tab in FilterTabs)
+                            {
+                                var isActive = _activeFilter == tab.Status;
+                                <button type="button"
+                                        class="filter-tab @(isActive ? "active" : null)"
+                                        @onclick="() => SetFilterAsync(tab.Status)">
+                                    @tab.Label
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="run-list">
+                        @if (filteredRuns.Count == 0)
+                        {
+                            <div class="empty-timeline">No runs match this filter.</div>
+                        }
+                        else
+                        {
+                            @foreach (var run in filteredRuns)
+                            {
+                                var isSelected = _selectedRunId == run.Id;
+                                var isBaseline = _watch.BaselineRunId == run.Id;
+                                <button type="button"
+                                        @key="run.Id"
+                                        class="run-item @(isSelected ? "selected" : null)"
+                                        @onclick="() => SelectRunAsync(run.Id)">
+                                    <div class="run-item-head">
+                                        <span class="run-item-status">
+                                            <span class="@GetRunDotClass(run.Status)"></span>
+                                            <span>@RunFormatting.FormatStatusLabel(run.Status)</span>
+                                        </span>
+                                        <span class="run-item-time tabular" title="@RunFormatting.FormatLocalTimestamp(run.CreatedAt)">
+                                            @RunFormatting.FormatRelativeTime(run.CreatedAt)
+                                        </span>
+                                    </div>
+
+                                    <div class="run-item-metrics tabular">
+                                        @if (run.PixelDiffPercent.HasValue && run.Status != CheckRunStatus.Baseline && run.Status != CheckRunStatus.Failed)
+                                        {
+                                            <span>@($"{run.PixelDiffPercent.Value:0.00}%")</span>
+                                            <span class="meta-sep">&middot;</span>
+                                        }
+                                        <span>@RunFormatting.FormatDuration(run.DurationMs)</span>
+                                        @if (isBaseline)
+                                        {
+                                            <span class="meta-sep">&middot;</span>
+                                            <span class="baseline-marker">Active baseline</span>
+                                        }
+                                    </div>
+
+                                    @if (!string.IsNullOrWhiteSpace(run.ErrorMessage))
+                                    {
+                                        <div class="run-item-note err">@run.ErrorMessage</div>
+                                    }
+                                    else if (!string.IsNullOrWhiteSpace(run.AiSummary))
+                                    {
+                                        <div class="run-item-note">@run.AiSummary</div>
+                                    }
+                                </button>
+                            }
+                        }
+
+                        @if (_hasMoreRuns)
+                        {
+                            <div class="timeline-footer">
+                                <button type="button"
+                                        class="load-more-btn"
+                                        disabled="@_loadingMore"
+                                        @onclick="LoadOlderRunsAsync">
+                                    @(_loadingMore ? "Loading..." : "Load older runs")
+                                </button>
+                            </div>
+                        }
+                    </div>
+                </aside>
+
+                <div class="inspector-panel">
+                    @if (_loadingRunDetail)
+                    {
+                        <div class="inspector-state">
+                            <span class="spinner spinner-lg"></span>
+                            <span>Loading run details...</span>
+                        </div>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(_runDetailError))
+                    {
+                        <div class="inspector-state">
+                            <p class="inspector-error">@_runDetailError</p>
+                            @if (_selectedRunId.HasValue)
+                            {
+                                <button type="button" class="btn btn-compact" @onclick="RetrySelectedRunAsync">Retry</button>
+                            }
+                        </div>
+                    }
+                    else if (_selectedRun is not null)
+                    {
+                        <div class="inspector-bar">
+                            <span class="@RunFormatting.GetStatusPillClass(_selectedRun.Status)">
+                                @RunFormatting.FormatStatusPill(_selectedRun.Status, _selectedRun.PixelDiffPercent)
+                            </span>
+                            <span class="inspector-meta tabular">
+                                @RunFormatting.FormatLocalTimestamp(_selectedRun.CreatedAt) &middot; @RunFormatting.FormatDuration(_selectedRun.DurationMs)
+                            </span>
+                            @if (_watch.BaselineRunId == _selectedRun.Id)
+                            {
+                                <span class="inspector-meta baseline-marker">Active baseline</span>
+                            }
+                        </div>
+
+                        <div class="inspector-placeholder-body">
+                            @if (!string.IsNullOrWhiteSpace(_selectedRun.ErrorMessage))
+                            {
+                                <pre class="mono">@_selectedRun.ErrorMessage</pre>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(_selectedRun.AiSummary))
+                            {
+                                <p>@_selectedRun.AiSummary</p>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(_selectedRun.ExtractedText))
+                            {
+                                <pre class="mono">@_selectedRun.ExtractedText</pre>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    }
+</section>
