@@ -277,55 +277,15 @@
                     </div>
                 </aside>
 
-                <div class="inspector-panel">
-                    @if (_loadingRunDetail)
-                    {
-                        <div class="inspector-state">
-                            <span class="spinner spinner-lg"></span>
-                            <span>Loading run details...</span>
-                        </div>
-                    }
-                    else if (!string.IsNullOrWhiteSpace(_runDetailError))
-                    {
-                        <div class="inspector-state">
-                            <p class="inspector-error">@_runDetailError</p>
-                            @if (_selectedRunId.HasValue)
-                            {
-                                <button type="button" class="btn btn-compact" @onclick="RetrySelectedRunAsync">Retry</button>
-                            }
-                        </div>
-                    }
-                    else if (_selectedRun is not null)
-                    {
-                        <div class="inspector-bar">
-                            <span class="@RunFormatting.GetStatusPillClass(_selectedRun.Status)">
-                                @RunFormatting.FormatStatusPill(_selectedRun.Status, _selectedRun.PixelDiffPercent)
-                            </span>
-                            <span class="inspector-meta tabular">
-                                @RunFormatting.FormatLocalTimestamp(_selectedRun.CreatedAt) &middot; @RunFormatting.FormatDuration(_selectedRun.DurationMs)
-                            </span>
-                            @if (_watch.BaselineRunId == _selectedRun.Id)
-                            {
-                                <span class="inspector-meta baseline-marker">Active baseline</span>
-                            }
-                        </div>
-
-                        <div class="inspector-placeholder-body">
-                            @if (!string.IsNullOrWhiteSpace(_selectedRun.ErrorMessage))
-                            {
-                                <pre class="mono">@_selectedRun.ErrorMessage</pre>
-                            }
-                            else if (!string.IsNullOrWhiteSpace(_selectedRun.AiSummary))
-                            {
-                                <p>@_selectedRun.AiSummary</p>
-                            }
-                            else if (!string.IsNullOrWhiteSpace(_selectedRun.ExtractedText))
-                            {
-                                <pre class="mono">@_selectedRun.ExtractedText</pre>
-                            }
-                        </div>
-                    }
-                </div>
+                <DiffViewer Run="_selectedRun"
+                            PixelThresholdPercent="_watch.PixelThresholdPercent"
+                            IsActiveBaseline="@(_selectedRun is not null && _watch.BaselineRunId == _selectedRun.Id)"
+                            IsWatchRunning="@(_busyAction || _watch.IsRunning)"
+                            IsLoading="_loadingRunDetail"
+                            ErrorMessage="@_runDetailError"
+                            EditUrl="@($"/watches/{_watch.Id:D}/edit")"
+                            OnCheckNow="CheckNowAsync"
+                            OnRetry="RetrySelectedRunAsync" />
             </div>
         }
     }

@@ -1,0 +1,175 @@
+<div class="inspector-panel">
+    @if (IsLoading)
+    {
+        <div class="inspector-state">
+            <span class="spinner spinner-lg"></span>
+            <span>Loading run details...</span>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <div class="inspector-state">
+            <p class="inspector-error">@ErrorMessage</p>
+            @if (OnRetry.HasDelegate)
+            {
+                <button type="button" class="btn btn-compact" @onclick="OnRetry">Retry</button>
+            }
+        </div>
+    }
+    else if (Run is null)
+    {
+        <div class="edge-stage">
+            <p class="stage-note">Select a run to inspect.</p>
+        </div>
+    }
+    else
+    {
+        <div class="inspector-bar">
+            <div class="inspector-summary">
+                <span class="@RunFormatting.GetStatusPillClass(Run.Status)">
+                    @RunFormatting.FormatStatusPill(Run.Status, Run.PixelDiffPercent)
+                </span>
+                <span class="inspector-meta tabular">
+                    @RunFormatting.FormatLocalTimestamp(Run.CreatedAt) &middot; @RunFormatting.FormatDuration(Run.DurationMs)
+                </span>
+                @if (IsActiveBaseline)
+                {
+                    <span class="inspector-meta baseline-marker">Active baseline</span>
+                }
+            </div>
+
+            @if (IsDiffRun(Run))
+            {
+                <div class="segmented">
+                    <button type="button" class="seg-btn active">Overlay</button>
+                </div>
+            }
+            else if (Run.Status == CheckRunStatus.Baseline)
+            {
+                <div class="segmented">
+                    <button type="button"
+                            class="seg-btn @(!_showBaselineText ? "active" : null)"
+                            @onclick="() => _showBaselineText = false">
+                        Snapshot
+                    </button>
+                    <button type="button"
+                            class="seg-btn @(_showBaselineText ? "active" : null)"
+                            @onclick="() => _showBaselineText = true">
+                        Extracted text
+                    </button>
+                </div>
+            }
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Run.AiSummary))
+        {
+            var (label, modifierClass) = GetAiVerdict(Run);
+            <div class="ai-strip @modifierClass">
+                <span class="ai-verdict">@label</span>
+                <span class="ai-text">@Run.AiSummary</span>
+            </div>
+        }
+
+        @if (Run.Status == CheckRunStatus.Failed)
+        {
+            <div class="edge-stage">
+                <div class="edge-notice">
+                    <h2>Check failed</h2>
+                    <p>DiffWatch retried capture twice before recording this failure. Your active baseline remains pinned.</p>
+                </div>
+                <div class="error-trace mono">@(string.IsNullOrWhiteSpace(Run.ErrorMessage) ? "Capture failed with no error details." : Run.ErrorMessage)</div>
+                <div class="edge-metrics tabular">
+                    <span>Duration: <strong>@RunFormatting.FormatDuration(Run.DurationMs)</strong></span>
+                    <span>Recorded: <strong>@RunFormatting.FormatLocalTimestamp(Run.CreatedAt)</strong></span>
+                </div>
+                <div class="header-actions">
+                    <button type="button"
+                            class="btn btn-primary btn-compact"
+                            disabled="@IsWatchRunning"
+                            @onclick="OnCheckNow">
+                        @(IsWatchRunning ? "Checking..." : "Check now")
+                    </button>
+                    @if (!string.IsNullOrWhiteSpace(EditUrl))
+                    {
+                        <a href="@EditUrl" class="btn btn-compact">Edit watch settings</a>
+                    }
+                </div>
+            </div>
+        }
+        else if (Run.Status == CheckRunStatus.Unchanged)
+        {
+            <div class="edge-stage">
+                <div class="edge-metrics tabular">
+                    @if (Run.PixelDiffPercent.HasValue)
+                    {
+                        <span>Pixel diff: <strong>@($"{Run.PixelDiffPercent.Value:0.00}%")</strong></span>
+                    }
+                    <span>Threshold: <strong>@($"{PixelThresholdPercent:0.00}%")</strong></span>
+                    <span>Duration: <strong>@RunFormatting.FormatDuration(Run.DurationMs)</strong></span>
+                    <span>Screenshot discarded</span>
+                </div>
+                <div class="extracted-section">
+                    <div class="extracted-section-label">Extracted DOM text</div>
+                    <div class="extracted-box">
+                        <pre class="extracted-pre mono">@FormatExtractedText(Run.ExtractedText)</pre>
+                    </div>
+                </div>
+            </div>
+        }
+        else if (Run.Status == CheckRunStatus.Baseline)
+        {
+            @if (_showBaselineText)
+            {
+                <div class="text-stage">
+                    <pre class="extracted-pre mono">@FormatExtractedText(Run.ExtractedText)</pre>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(Run.SnapshotUrl))
+            {
+                <div class="stage-body">
+                    <img src="@Run.SnapshotUrl" alt="Baseline snapshot" class="stage-img" />
+                </div>
+            }
+            else
+            {
+                <div class="edge-stage">
+                    <div class="edge-notice">
+                        <h2>Snapshot image unavailable</h2>
+                        <p>The baseline screenshot is no longer stored on disk.</p>
+                    </div>
+                </div>
+            }
+        }
+        else if (!HasVisualArtifacts(Run))
+        {
+            <div class="edge-stage">
+                <div class="edge-notice">
+                    <h2>Snapshot images pruned</h2>
+                    <p>This run's PNG artifacts were pruned under the 50-run retention policy. Diff percentages, AI evaluation notes, and DOM text diffs remain preserved.</p>
+                </div>
+            </div>
+        }
+        else
+        {
+            var hasOverlay = !string.IsNullOrWhiteSpace(Run.DiffImageUrl);
+            var imageUrl = hasOverlay ? Run.DiffImageUrl! : Run.SnapshotUrl!;
+
+            <div class="stage-toolbar">
+                @if (hasOverlay)
+                {
+                    <span class="legend-item"><span class="swatch"></span>Changed pixels</span>
+                }
+                else
+                {
+                    <span>Captured snapshot</span>
+                }
+            </div>
+
+            <div class="stage-body">
+                <img src="@imageUrl"
+                     alt="@(hasOverlay ? "Perceptual pixel diff overlay" : "Captured snapshot")"
+                     class="stage-img" />
+            </div>
+        }
+    }
+</div>

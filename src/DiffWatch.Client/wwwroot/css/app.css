@@ -27,6 +27,8 @@
   --status-err-bg: rgba(248, 113, 113, 0.14);
   --status-ok-bg: rgba(52, 211, 153, 0.12);
 
+  --diff-mask: #ff2d55;
+
   --dot-neutral: #6e7781;
   --dot-running: #38bdf8;
 
@@ -267,6 +269,11 @@ textarea:focus-visible {
 
 .dot-running {
   background: var(--dot-running);
+}
+
+.baseline-marker {
+  color: var(--accent);
+  font-weight: 500;
 }
 
 /* Feedback banners */
