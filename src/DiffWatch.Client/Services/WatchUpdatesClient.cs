@@ -144,9 +144,7 @@ public sealed class WatchUpdatesClient : IAsyncDisposable
         }
 
         var current = watches[index];
-        var advancesBaseline = evt.Status is CheckRunStatus.Baseline
-            or CheckRunStatus.Changed
-            or CheckRunStatus.ChangedFiltered;
+        var advancesBaseline = AdvancesBaseline(evt.Status);
 
         watches[index] = current with
         {
@@ -204,6 +202,116 @@ public sealed class WatchUpdatesClient : IAsyncDisposable
         else
         {
             watches.Insert(0, evt.Watch);
+        }
+    }
+
+    public static WatchDetailDto Apply(WatchDetailDto watch, CheckStartedEvent evt) =>
+        evt.WatchId == watch.Id ? watch with { IsRunning = true } : watch;
+
+    public static WatchDetailDto Apply(WatchDetailDto watch, List<CheckRunSummaryDto> runs, CheckCompletedEvent evt)
+    {
+        if (evt.WatchId != watch.Id)
+        {
+            return watch;
+        }
+
+        var summary = new CheckRunSummaryDto(
+            Id: evt.CheckRunId,
+            WatchId: evt.WatchId,
+            Status: evt.Status,
+            PixelDiffPercent: evt.PixelDiffPercent,
+            SnapshotUrl: evt.SnapshotUrl,
+            DiffImageUrl: evt.DiffImageUrl,
+            AiSummary: evt.AiSummary,
+            AiShouldAlert: evt.AiShouldAlert,
+            ErrorMessage: null,
+            DurationMs: evt.DurationMs,
+            CreatedAt: evt.CreatedAt);
+
+        UpsertRunAtTop(runs, summary);
+
+        var advancesBaseline = AdvancesBaseline(evt.Status);
+        return watch with
+        {
+            IsRunning = false,
+            ConsecutiveFailures = 0,
+            BaselineRunId = advancesBaseline ? evt.CheckRunId : watch.BaselineRunId,
+            BaselineSnapshotUrl = advancesBaseline ? evt.SnapshotUrl : watch.BaselineSnapshotUrl
+        };
+    }
+
+    public static WatchDetailDto Apply(WatchDetailDto watch, List<CheckRunSummaryDto> runs, CheckFailedEvent evt)
+    {
+        if (evt.WatchId != watch.Id)
+        {
+            return watch;
+        }
+
+        if (evt.CheckRunId.HasValue)
+        {
+            var summary = new CheckRunSummaryDto(
+                Id: evt.CheckRunId.Value,
+                WatchId: evt.WatchId,
+                Status: CheckRunStatus.Failed,
+                PixelDiffPercent: null,
+                SnapshotUrl: null,
+                DiffImageUrl: null,
+                AiSummary: null,
+                AiShouldAlert: null,
+                ErrorMessage: evt.ErrorMessage,
+                DurationMs: evt.DurationMs,
+                CreatedAt: evt.OccurredAt);
+
+            UpsertRunAtTop(runs, summary);
+        }
+
+        return watch with
+        {
+            IsRunning = false,
+            ConsecutiveFailures = evt.ConsecutiveFailures,
+            Enabled = evt.AutoPaused ? false : watch.Enabled,
+            IsAutoPaused = evt.AutoPaused || watch.IsAutoPaused
+        };
+    }
+
+    public static WatchDetailDto Apply(WatchDetailDto watch, WatchUpdatedEvent evt)
+    {
+        if (evt.WatchId != watch.Id || evt.Watch is null)
+        {
+            return watch;
+        }
+
+        return watch with
+        {
+            Name = evt.Watch.Name,
+            Url = evt.Watch.Url,
+            SelectorMode = evt.Watch.SelectorMode,
+            Enabled = evt.Watch.Enabled,
+            IntervalMinutes = evt.Watch.IntervalMinutes,
+            NextRunAt = evt.Watch.NextRunAt,
+            IsRunning = evt.Watch.IsRunning,
+            ConsecutiveFailures = evt.Watch.ConsecutiveFailures,
+            IsAutoPaused = evt.Watch.IsAutoPaused,
+            BaselineRunId = evt.Watch.BaselineRunId,
+            BaselineSnapshotUrl = evt.Watch.BaselineRunId.HasValue ? watch.BaselineSnapshotUrl : null
+        };
+    }
+
+    private static bool AdvancesBaseline(CheckRunStatus status) =>
+        status is CheckRunStatus.Baseline
+            or CheckRunStatus.Changed
+            or CheckRunStatus.ChangedFiltered;
+
+    private static void UpsertRunAtTop(List<CheckRunSummaryDto> runs, CheckRunSummaryDto run)
+    {
+        var existingIndex = runs.FindIndex(r => r.Id == run.Id);
+        if (existingIndex >= 0)
+        {
+            runs[existingIndex] = run;
+        }
+        else
+        {
+            runs.Insert(0, run);
         }
     }
 

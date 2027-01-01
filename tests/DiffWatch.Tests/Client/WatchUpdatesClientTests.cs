@@ -121,4 +121,105 @@ public sealed class WatchUpdatesClientTests
         Assert.Single(watches);
         Assert.Equal(firstId, watches[0].Id);
     }
+
+    // verifies WatchHistory live run prepending, deduplication, and baseline progression
+    [Fact]
+    public void ApplyDetailCheckEvents_PrependsDeduplicatesAndUpdatesWatch()
+    {
+        var watchId = Guid.NewGuid();
+        var otherWatchId = Guid.NewGuid();
+        var initialBaseline = Guid.NewGuid();
+        var watch = CreateDetail(watchId, baselineRunId: initialBaseline, baselineSnapshotUrl: "/api/artifacts/base.png");
+        var runs = new List<CheckRunSummaryDto>();
+
+        watch = WatchUpdatesClient.Apply(watch, new CheckStartedEvent(otherWatchId, "Other", BaseTime));
+        Assert.False(watch.IsRunning);
+
+        watch = WatchUpdatesClient.Apply(watch, new CheckStartedEvent(watchId, "Pricing", BaseTime));
+        Assert.True(watch.IsRunning);
+
+        var unchangedId = Guid.NewGuid();
+        watch = WatchUpdatesClient.Apply(watch, runs, new CheckCompletedEvent(
+            watchId, unchangedId, CheckRunStatus.Unchanged, 0.02, null, null, null, null, 250, BaseTime.AddMinutes(1)));
+
+        Assert.False(watch.IsRunning);
+        Assert.Equal(initialBaseline, watch.BaselineRunId);
+        Assert.Equal("/api/artifacts/base.png", watch.BaselineSnapshotUrl);
+        Assert.Single(runs);
+        Assert.Equal(unchangedId, runs[0].Id);
+
+        var changedId = Guid.NewGuid();
+        watch = WatchUpdatesClient.Apply(watch, runs, new CheckCompletedEvent(
+            watchId, changedId, CheckRunStatus.Changed, 3.4, "/api/artifacts/new.png", "/api/artifacts/diff.png", "Price updated", true, 410, BaseTime.AddMinutes(2)));
+
+        Assert.Equal(changedId, watch.BaselineRunId);
+        Assert.Equal("/api/artifacts/new.png", watch.BaselineSnapshotUrl);
+        Assert.Equal([changedId, unchangedId], runs.Select(r => r.Id).ToArray());
+
+        // duplicate event for the same run id updates in place instead of duplicating
+        watch = WatchUpdatesClient.Apply(watch, runs, new CheckCompletedEvent(
+            watchId, changedId, CheckRunStatus.Changed, 3.4, "/api/artifacts/new.png", "/api/artifacts/diff.png", "Updated summary", true, 410, BaseTime.AddMinutes(2)));
+
+        Assert.Equal(2, runs.Count);
+        Assert.Equal("Updated summary", runs[0].AiSummary);
+
+        var failedId = Guid.NewGuid();
+        watch = WatchUpdatesClient.Apply(watch, runs, new CheckFailedEvent(
+            watchId, failedId, "Timeout", 10, AutoPaused: true, 45000, BaseTime.AddMinutes(3)));
+
+        Assert.False(watch.Enabled);
+        Assert.True(watch.IsAutoPaused);
+        Assert.Equal(10, watch.ConsecutiveFailures);
+        Assert.Equal(failedId, runs[0].Id);
+        Assert.Equal(CheckRunStatus.Failed, runs[0].Status);
+        Assert.Equal("Timeout", runs[0].ErrorMessage);
+    }
+
+    [Fact]
+    public void ApplyDetailWatchUpdated_MergesSummaryFieldsAndClearsResetBaseline()
+    {
+        var watchId = Guid.NewGuid();
+        var watch = CreateDetail(watchId, baselineRunId: Guid.NewGuid(), baselineSnapshotUrl: "/api/artifacts/base.png");
+        var updatedSummary = CreateSummary(watchId, "Pricing Renamed", baselineRunId: null) with
+        {
+            Enabled = false,
+            IntervalMinutes = 15,
+            NextRunAt = BaseTime.AddMinutes(15)
+        };
+
+        watch = WatchUpdatesClient.Apply(watch, new WatchUpdatedEvent(watchId, "baseline_reset", updatedSummary, BaseTime.AddMinutes(1)));
+
+        Assert.Equal("Pricing Renamed", watch.Name);
+        Assert.False(watch.Enabled);
+        Assert.Equal(15, watch.IntervalMinutes);
+        Assert.Null(watch.BaselineRunId);
+        Assert.Null(watch.BaselineSnapshotUrl);
+    }
+
+    private static WatchDetailDto CreateDetail(Guid id, Guid? baselineRunId = null, string? baselineSnapshotUrl = null) =>
+        new(
+            Id: id,
+            Name: "Pricing",
+            Url: "https://example.com",
+            SelectorMode: SelectorMode.Box,
+            CropX: 0,
+            CropY: 0,
+            CropW: 400,
+            CropH: 300,
+            CssSelector: null,
+            SettleDelayMs: 1500,
+            PixelThresholdPercent: 0.1,
+            Enabled: true,
+            IntervalMinutes: 5,
+            NextRunAt: BaseTime.AddMinutes(5),
+            ManualTriggerRequestedAt: null,
+            IsRunning: false,
+            ConsecutiveFailures: 0,
+            IsAutoPaused: false,
+            BaselineRunId: baselineRunId,
+            BaselineSnapshotUrl: baselineSnapshotUrl,
+            AiPrompt: null,
+            RecipientEmailOverride: null,
+            CreatedAt: BaseTime,
+            UpdatedAt: BaseTime);
 }

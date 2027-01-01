@@ -1,4 +1,5 @@
 @page "/watches/{Id:guid}/runs"
+@implements IDisposable
 
 <PageTitle>@(_watch is not null ? $"{_watch.Name} · Run history - DiffWatch" : "Run history - DiffWatch")</PageTitle>
 
@@ -13,6 +14,14 @@
         <div class="state-card">
             <span class="spinner spinner-lg"></span>
             <span>Loading watch history...</span>
+        </div>
+    }
+    else if (_deleted)
+    {
+        <div class="not-found-card">
+            <h2>Watch deleted</h2>
+            <p>This watch was deleted and its run history is no longer available.</p>
+            <a href="/" class="btn">&larr; Back to watches</a>
         </div>
     }
     else if (_notFound)

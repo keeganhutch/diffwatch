@@ -7,9 +7,10 @@ using Microsoft.AspNetCore.Components.Web;
 
 namespace DiffWatch.Client.Pages;
 
-public partial class WatchHistory : ComponentBase
+public partial class WatchHistory : ComponentBase, IDisposable
 {
     private const int PageSize = 10;
+    private static readonly TimeSpan RelativeTimeRefreshInterval = TimeSpan.FromSeconds(20);
 
     private sealed record FilterTab(CheckRunStatus? Status, string Label);
 
@@ -24,6 +25,7 @@ public partial class WatchHistory : ComponentBase
     [Parameter] public Guid Id { get; set; }
 
     [Inject] private DiffWatchApiClient ApiClient { get; set; } = default!;
+    [Inject] private WatchUpdatesClient UpdatesClient { get; set; } = default!;
 
     private readonly List<CheckRunSummaryDto> _runs = [];
     private readonly Dictionary<Guid, CheckRunDetailDto> _runDetailsCache = [];
@@ -36,6 +38,7 @@ public partial class WatchHistory : ComponentBase
 
     private bool _loading = true;
     private bool _notFound;
+    private bool _deleted;
     private string? _loadError;
     private bool _loadingRuns;
     private string? _runsLoadError;
@@ -48,6 +51,25 @@ public partial class WatchHistory : ComponentBase
     private CheckRunStatus? _activeFilter;
     private string? _successMessage;
     private string? _errorMessage;
+    private Timer? _relativeTimeTimer;
+    private bool _disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        UpdatesClient.CheckStarted += HandleCheckStarted;
+        UpdatesClient.CheckCompleted += HandleCheckCompleted;
+        UpdatesClient.CheckFailed += HandleCheckFailed;
+        UpdatesClient.WatchUpdated += HandleWatchUpdated;
+        UpdatesClient.AddReconnectHandler(HandleReconnectedAsync);
+
+        _relativeTimeTimer = new Timer(
+            _ => HandleRelativeTimeTick(),
+            null,
+            RelativeTimeRefreshInterval,
+            RelativeTimeRefreshInterval);
+
+        await UpdatesClient.EnsureStartedAsync();
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -70,6 +92,7 @@ public partial class WatchHistory : ComponentBase
         _detailRequestVersion++;
         _loading = true;
         _notFound = false;
+        _deleted = false;
         _loadError = null;
         _loadingRuns = false;
         _runsLoadError = null;
@@ -455,4 +478,208 @@ public partial class WatchHistory : ComponentBase
         CheckRunStatus.Failed => "dot dot-err",
         _ => "dot dot-neutral"
     };
+
+    private void HandleCheckStarted(CheckStartedEvent evt)
+    {
+        if (_disposed || evt.WatchId != Id || _watch is null)
+        {
+            return;
+        }
+
+        _watch = WatchUpdatesClient.Apply(_watch, evt);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleCheckCompleted(CheckCompletedEvent evt)
+    {
+        if (_disposed || evt.WatchId != Id || _watch is null)
+        {
+            return;
+        }
+
+        _watch = WatchUpdatesClient.Apply(_watch, _runs, evt);
+        _runDetailsCache.Remove(evt.CheckRunId);
+        _runsLoadError = null;
+
+        if (!_selectedRunId.HasValue)
+        {
+            _ = InvokeAsync(() => SelectRunAndRefreshAsync(evt.CheckRunId));
+        }
+        else
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void HandleCheckFailed(CheckFailedEvent evt)
+    {
+        if (_disposed || evt.WatchId != Id || _watch is null)
+        {
+            return;
+        }
+
+        _watch = WatchUpdatesClient.Apply(_watch, _runs, evt);
+        _runsLoadError = null;
+
+        if (!_selectedRunId.HasValue && evt.CheckRunId.HasValue)
+        {
+            var runId = evt.CheckRunId.Value;
+            _ = InvokeAsync(() => SelectRunAndRefreshAsync(runId));
+        }
+        else
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void HandleWatchUpdated(WatchUpdatedEvent evt)
+    {
+        if (_disposed || evt.WatchId != Id)
+        {
+            return;
+        }
+
+        if (string.Equals(evt.Reason, "deleted", StringComparison.OrdinalIgnoreCase))
+        {
+            MarkDeleted();
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        if (_watch is null)
+        {
+            return;
+        }
+
+        _watch = WatchUpdatesClient.Apply(_watch, evt);
+        _ = InvokeAsync(StateHasChanged);
+
+        // WatchSummaryDto omits detail-only config (threshold, CSS selector), so refresh detail on edits
+        if (string.Equals(evt.Reason, "updated", StringComparison.OrdinalIgnoreCase))
+        {
+            _ = InvokeAsync(RefreshWatchDetailsAsync);
+        }
+    }
+
+    private async Task SelectRunAndRefreshAsync(Guid runId)
+    {
+        StateHasChanged();
+        await SelectRunAsync(runId);
+        if (!_disposed)
+        {
+            StateHasChanged();
+        }
+    }
+
+    private void MarkDeleted()
+    {
+        _deleted = true;
+        _watch = null;
+        _menuOpen = false;
+    }
+
+    private async Task RefreshWatchDetailsAsync()
+    {
+        if (_disposed || _deleted)
+        {
+            return;
+        }
+
+        var watchId = Id;
+        try
+        {
+            var latest = await ApiClient.GetWatchAsync(watchId);
+            if (!_disposed && !_deleted && Id == watchId)
+            {
+                _watch = latest;
+                StateHasChanged();
+            }
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            if (!_disposed && Id == watchId)
+            {
+                MarkDeleted();
+                StateHasChanged();
+            }
+        }
+        catch
+        {
+            // keep the merged SignalR summary state if the background detail refresh fails
+        }
+    }
+
+    private Task HandleReconnectedAsync() => InvokeAsync(ResyncAfterReconnectAsync);
+
+    private async Task ResyncAfterReconnectAsync()
+    {
+        if (_disposed || _deleted || _notFound || _loading)
+        {
+            return;
+        }
+
+        var watchId = Id;
+        try
+        {
+            var latestWatch = await ApiClient.GetWatchAsync(watchId);
+            var targetCount = Math.Max(PageSize, _runs.Count);
+            var batch = await ApiClient.GetWatchRunsAsync(watchId, limit: targetCount + 1, offset: 0);
+
+            if (_disposed || _deleted || Id != watchId)
+            {
+                return;
+            }
+
+            _watch = latestWatch;
+            _loadError = null;
+            _runs.Clear();
+            _hasMoreRuns = batch.Count > targetCount;
+            _runs.AddRange(batch.Take(targetCount));
+            _runsLoadError = null;
+
+            if (!_selectedRunId.HasValue && _runs.Count > 0)
+            {
+                await SelectRunAndRefreshAsync(_runs[0].Id);
+            }
+            else
+            {
+                StateHasChanged();
+            }
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            if (!_disposed && Id == watchId)
+            {
+                MarkDeleted();
+                StateHasChanged();
+            }
+        }
+        catch
+        {
+            // keep existing UI state if reconnect resync encounters a transient error
+        }
+    }
+
+    private void HandleRelativeTimeTick()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _relativeTimeTimer?.Dispose();
+        _relativeTimeTimer = null;
+
+        UpdatesClient.CheckStarted -= HandleCheckStarted;
+        UpdatesClient.CheckCompleted -= HandleCheckCompleted;
+        UpdatesClient.CheckFailed -= HandleCheckFailed;
+        UpdatesClient.WatchUpdated -= HandleWatchUpdated;
+        UpdatesClient.RemoveReconnectHandler(HandleReconnectedAsync);
+    }
 }

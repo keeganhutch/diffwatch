@@ -8,6 +8,7 @@ namespace DiffWatch.Client.Pages;
 public partial class Home : ComponentBase, IDisposable
 {
     private const string SettingsMenuKey = "__settings__";
+    private static readonly TimeSpan RelativeTimeRefreshInterval = TimeSpan.FromSeconds(20);
 
     private enum FilterMode
     {
@@ -45,6 +46,8 @@ public partial class Home : ComponentBase, IDisposable
     private Guid? _pendingDeleteId;
     private string? _successMessage;
     private string? _errorMessage;
+    private Timer? _relativeTimeTimer;
+    private bool _disposed;
 
     protected override async Task OnInitializedAsync()
     {
@@ -53,6 +56,12 @@ public partial class Home : ComponentBase, IDisposable
         UpdatesClient.CheckFailed += HandleCheckFailed;
         UpdatesClient.WatchUpdated += HandleWatchUpdated;
         UpdatesClient.AddReconnectHandler(HandleReconnectedAsync);
+
+        _relativeTimeTimer = new Timer(
+            _ => HandleRelativeTimeTick(),
+            null,
+            RelativeTimeRefreshInterval,
+            RelativeTimeRefreshInterval);
 
         await LoadWatchesAsync();
         await UpdatesClient.EnsureStartedAsync();
@@ -350,8 +359,22 @@ public partial class Home : ComponentBase, IDisposable
 
     private Task HandleReconnectedAsync() => InvokeAsync(LoadWatchesAsync);
 
+    private void HandleRelativeTimeTick()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     public void Dispose()
     {
+        _disposed = true;
+        _relativeTimeTimer?.Dispose();
+        _relativeTimeTimer = null;
+
         UpdatesClient.CheckStarted -= HandleCheckStarted;
         UpdatesClient.CheckCompleted -= HandleCheckCompleted;
         UpdatesClient.CheckFailed -= HandleCheckFailed;
