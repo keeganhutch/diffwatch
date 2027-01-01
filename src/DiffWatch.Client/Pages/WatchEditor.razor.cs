@@ -192,6 +192,14 @@ public partial class WatchEditor : ComponentBase
         _cropH = _preview is not null ? Math.Min(_preview.CapturedHeight, 720) : 720;
     }
 
+    private void SelectFullPage()
+    {
+        _cropX = 0;
+        _cropY = 0;
+        _cropW = _preview?.ViewportWidth ?? 1280;
+        _cropH = _preview?.CapturedHeight ?? 12000;
+    }
+
     private void ClearCrop()
     {
         _cropX = null;

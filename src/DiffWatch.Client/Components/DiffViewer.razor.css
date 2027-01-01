@@ -232,7 +232,6 @@
 
 .curtain-head {
   width: 100%;
-  max-width: 760px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -253,7 +252,6 @@
 .curtain-stage {
   position: relative;
   width: 100%;
-  max-width: 760px;
   user-select: none;
   touch-action: none;
   cursor: ew-resize;
@@ -318,6 +316,37 @@
 
 .text-stage {
   background: var(--bg-stage);
+  max-height: 620px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.text-stage,
+.extracted-box {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-default) transparent;
+}
+
+.text-stage::-webkit-scrollbar,
+.extracted-box::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.text-stage::-webkit-scrollbar-track,
+.extracted-box::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.text-stage::-webkit-scrollbar-thumb,
+.extracted-box::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 999px;
+}
+
+.text-stage::-webkit-scrollbar-thumb:hover,
+.extracted-box::-webkit-scrollbar-thumb:hover {
+  background: #475058;
 }
 
 .diff-counts {
@@ -337,7 +366,6 @@
 .diff-code {
   font-size: var(--text-sm);
   line-height: 1.6;
-  overflow-x: auto;
   padding: 10px 0;
 }
 
@@ -467,6 +495,10 @@
 @media (max-width: 920px) {
   .sbs-grid {
     grid-template-columns: 1fr;
+  }
+
+  .curtain-shell {
+    padding: 0 4px;
   }
 
   .stage-body {

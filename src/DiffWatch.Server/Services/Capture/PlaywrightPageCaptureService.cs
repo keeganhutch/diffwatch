@@ -13,7 +13,7 @@ public sealed class PlaywrightPageCaptureService(
 {
     public const int ViewportWidth = 1280;
     public const int ViewportHeight = 720;
-    public const int MaxFullPageHeight = 6000;
+    public const int MaxFullPageHeight = 12000;
 
     private const float NetworkIdleFallbackTimeoutMs = 5000f;
     private const int FontsReadyTimeoutMs = 5000;

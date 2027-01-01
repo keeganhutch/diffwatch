@@ -207,6 +207,11 @@
                                 {
                                     foreach (var piece in line.Words)
                                     {
+                                        if (string.IsNullOrEmpty(piece.Text))
+                                        {
+                                            continue;
+                                        }
+
                                         var wordClass = GetWordHighlightClass(piece.Type);
                                         if (wordClass is not null)
                                         {<span class="@wordClass">@piece.Text</span>}

@@ -133,7 +133,7 @@ public sealed class PlaywrightCaptureFixture : IAsyncLifetime
               <style>
                 html, body { margin: 0; padding: 0; width: 1280px; }
                 .sticky-header { position: fixed; top: 0; left: 0; width: 1280px; height: 48px; background: #0f172a; color: #fff; }
-                .canvas { position: relative; width: 1280px; height: 8000px; background: linear-gradient(#f8fafc, #cbd5e1); }
+                .canvas { position: relative; width: 1280px; height: 14000px; background: linear-gradient(#f8fafc, #cbd5e1); }
                 #below-fold { position: absolute; left: 100px; top: 2000px; width: 300px; height: 200px; background: #fde68a; padding: 16px; }
               </style>
             </head>
@@ -361,17 +361,17 @@ public sealed class PageCaptureServiceTests(PlaywrightCaptureFixture fixture)
             fixture.CaptureService.TestSelectorAsync(fixture.BaseUrl, "#hidden-el", settleDelayMs: 0, cancellationToken: Ct));
     }
 
-    // checks 8000px cap at 6000px, below-the-fold crop at y=2000, and short-page height
+    // checks 14000px cap at MaxFullPageHeight (12000px), below-the-fold crop at y=2000, and short-page height
     [Fact]
-    public async Task CapturePreviewAsync_Locks1280WidthAndCapsTallPageAt6000Height()
+    public async Task CapturePreviewAsync_Locks1280WidthAndCapsTallPageAtMaxHeight()
     {
         var preview = await fixture.CaptureService.CapturePreviewAsync(
             $"{fixture.BaseUrl}/tall", settleDelayMs: 0, cancellationToken: Ct);
 
         Assert.Equal(PlaywrightPageCaptureService.ViewportWidth, preview.ViewportWidth);
         Assert.Equal(PlaywrightPageCaptureService.MaxFullPageHeight, preview.CapturedHeight);
-        Assert.True(preview.FullPageHeight >= 8000, $"Expected FullPageHeight >= 8000, got {preview.FullPageHeight}");
-        Assert.Equal((1280, 6000), PngHeaderReader.ReadDimensions(preview.ScreenshotPng));
+        Assert.True(preview.FullPageHeight >= 14000, $"Expected FullPageHeight >= 14000, got {preview.FullPageHeight}");
+        Assert.Equal((1280, PlaywrightPageCaptureService.MaxFullPageHeight), PngHeaderReader.ReadDimensions(preview.ScreenshotPng));
 
         var belowFold = await fixture.CaptureService.CaptureAsync(
             new CaptureRequest(

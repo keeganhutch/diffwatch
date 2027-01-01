@@ -133,6 +133,7 @@
                             </button>
 
                             <button type="button" class="btn" @onclick="SelectFullViewport">Full viewport</button>
+                            <button type="button" class="btn" @onclick="SelectFullPage">Full page</button>
                             <button type="button" class="btn" @onclick="ClearCrop">Clear</button>
                         </div>
 
@@ -173,7 +174,7 @@
                             </div>
                             <div>
                                 <label class="field-label" for="crop-y">Crop Y (px)</label>
-                                <input id="crop-y" type="number" min="0" max="5999" class="@InputClass("cropY", mono: true)" @bind="_cropY" />
+                                <input id="crop-y" type="number" min="0" max="11999" class="@InputClass("cropY", mono: true)" @bind="_cropY" />
                                 @if (HasError("cropY"))
                                 {
                                     <p class="field-error">@GetError("cropY")</p>
@@ -189,7 +190,7 @@
                             </div>
                             <div>
                                 <label class="field-label" for="crop-h">Height (px)</label>
-                                <input id="crop-h" type="number" min="1" max="6000" class="@InputClass("cropH", mono: true)" @bind="_cropH" />
+                                <input id="crop-h" type="number" min="1" max="12000" class="@InputClass("cropH", mono: true)" @bind="_cropH" />
                                 @if (HasError("cropH"))
                                 {
                                     <p class="field-error">@GetError("cropH")</p>
