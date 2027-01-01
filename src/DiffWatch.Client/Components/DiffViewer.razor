@@ -58,6 +58,11 @@
                             @onclick="() => _diffMode = DiffMode.Curtain">
                         Curtain
                     </button>
+                    <button type="button"
+                            class="seg-btn @(_diffMode == DiffMode.Text ? "active" : null)"
+                            @onclick="() => _diffMode = DiffMode.Text">
+                        Text diff
+                    </button>
                 </div>
             }
             else if (Run.Status == CheckRunStatus.Baseline)
@@ -156,12 +161,80 @@
                 </div>
             }
         }
+        else if (_diffMode == DiffMode.Text)
+        {
+            <div class="stage-toolbar">
+                <div class="diff-counts tabular">
+                    <span class="diff-count-add">+@_addedLineCount added</span>
+                    <span class="diff-count-del">-@_deletedLineCount removed</span>
+                </div>
+                <div class="segmented">
+                    <button type="button"
+                            class="seg-btn @(!_showRawText ? "active" : null)"
+                            @onclick="() => _showRawText = false">
+                        Diff
+                    </button>
+                    <button type="button"
+                            class="seg-btn @(_showRawText ? "active" : null)"
+                            @onclick="() => _showRawText = true">
+                        Extracted text
+                    </button>
+                </div>
+            </div>
+
+            @if (_showRawText)
+            {
+                <div class="text-stage">
+                    <pre class="extracted-pre mono">@FormatExtractedText(Run.ExtractedText)</pre>
+                </div>
+            }
+            else if (_textDiffLines.Count == 0)
+            {
+                <div class="edge-stage">
+                    <p class="stage-note">No normalized DOM text differences recorded for this run.</p>
+                </div>
+            }
+            else
+            {
+                <div class="text-stage">
+                    <div class="diff-code mono">
+                        @foreach (var line in _textDiffLines)
+                        {
+                            var (lineClass, gutter) = GetDiffLineStyle(line.Type);
+                            <div class="diff-line @lineClass">
+                                <span class="diff-gutter">@gutter</span>
+                                <span class="diff-text">@if (line.Words is not null && line.Words.Count > 0)
+                                {
+                                    foreach (var piece in line.Words)
+                                    {
+                                        var wordClass = GetWordHighlightClass(piece.Type);
+                                        if (wordClass is not null)
+                                        {<span class="@wordClass">@piece.Text</span>}
+                                        else
+                                        {@piece.Text}
+                                    }
+                                }
+                                else
+                                {@line.Text}</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        }
         else if (!HasVisualArtifacts(Run))
         {
             <div class="edge-stage">
                 <div class="edge-notice">
                     <h2>Snapshot images pruned</h2>
                     <p>This run's PNG artifacts were pruned under the 50-run retention policy. Diff percentages, AI evaluation notes, and DOM text diffs remain preserved.</p>
+                </div>
+                <div class="header-actions">
+                    <button type="button"
+                            class="btn btn-primary btn-compact"
+                            @onclick="() => _diffMode = DiffMode.Text">
+                        View DOM text diff
+                    </button>
                 </div>
             </div>
         }

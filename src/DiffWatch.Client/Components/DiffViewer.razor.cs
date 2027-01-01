@@ -1,4 +1,5 @@
 using System.Globalization;
+using DiffWatch.Client.Services;
 using DiffWatch.Shared.DTOs;
 using DiffWatch.Shared.Enums;
 using Microsoft.AspNetCore.Components;
@@ -12,7 +13,8 @@ public partial class DiffViewer : ComponentBase, IAsyncDisposable
     {
         Overlay,
         SideBySide,
-        Curtain
+        Curtain,
+        Text
     }
 
     private readonly record struct ImageDimensions(int Width, int Height);
@@ -41,7 +43,11 @@ public partial class DiffViewer : ComponentBase, IAsyncDisposable
     private Guid? _lastRunId;
     private Guid? _attachedCurtainRunId;
     private bool _showBaselineText;
+    private bool _showRawText;
     private DiffMode _diffMode = DiffMode.Overlay;
+    private List<TextDiffLineDto> _textDiffLines = [];
+    private int _addedLineCount;
+    private int _deletedLineCount;
     private ImageDimensions? _overlayDims;
     private ImageDimensions? _beforeDims;
     private ImageDimensions? _afterDims;
@@ -57,9 +63,17 @@ public partial class DiffViewer : ComponentBase, IAsyncDisposable
 
         _lastRunId = currentRunId;
         _showBaselineText = false;
+        _showRawText = false;
         _overlayDims = null;
         _beforeDims = null;
         _afterDims = null;
+        _textDiffLines = RunFormatting.ParseTextDiff(Run?.TextDiffJson);
+        (_addedLineCount, _deletedLineCount) = RunFormatting.CountTextDiffChanges(_textDiffLines);
+
+        if (Run is not null && IsDiffRun(Run) && !HasVisualArtifacts(Run))
+        {
+            _diffMode = DiffMode.Text;
+        }
 
         await DisposeCurtainHandleAsync();
     }
@@ -282,6 +296,22 @@ public partial class DiffViewer : ComponentBase, IAsyncDisposable
 
     private static string FormatExtractedText(string? extractedText) =>
         string.IsNullOrWhiteSpace(extractedText) ? "(no visible text extracted)" : extractedText;
+
+    private static (string CssClass, string Gutter) GetDiffLineStyle(string? type) =>
+        type?.ToLowerInvariant() switch
+        {
+            "inserted" => ("inserted", "+"),
+            "deleted" => ("deleted", "-"),
+            _ => ("unchanged", " ")
+        };
+
+    private static string? GetWordHighlightClass(string? type) =>
+        type?.ToLowerInvariant() switch
+        {
+            "inserted" => "word-add",
+            "deleted" => "word-del",
+            _ => null
+        };
 
     private static (string Label, string ModifierClass) GetAiVerdict(CheckRunDetailDto run)
     {

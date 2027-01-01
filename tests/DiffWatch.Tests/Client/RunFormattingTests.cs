@@ -1,5 +1,6 @@
 using System.Globalization;
 using DiffWatch.Client.Services;
+using DiffWatch.Shared.DTOs;
 using DiffWatch.Shared.Enums;
 
 namespace DiffWatch.Tests.Client;
@@ -68,6 +69,50 @@ public sealed class RunFormattingTests
 
         Assert.Equal("Unchanged · 0.03%", RunFormatting.FormatStatusPill(CheckRunStatus.Unchanged, 0.03));
         Assert.Equal("Unchanged", RunFormatting.FormatStatusPill(CheckRunStatus.Unchanged, null));
+    }
+
+    // parses camelCase line and word-level diff JSON and falls back cleanly on blank or invalid payloads
+    [Fact]
+    public void ParseTextDiff_HandlesValidBlankAndMalformedJson()
+    {
+        const string json = """
+            [
+              {"type":"unchanged","text":"Pro Tier"},
+              {"type":"deleted","text":"$29 / month","words":[{"type":"deleted","text":"$29"},{"type":"unchanged","text":" / month"}]},
+              {"type":"inserted","text":"$49 / month","words":[{"type":"inserted","text":"$49"},{"type":"unchanged","text":" / month"}]}
+            ]
+            """;
+
+        var lines = RunFormatting.ParseTextDiff(json);
+
+        Assert.Equal(3, lines.Count);
+        Assert.Equal("unchanged", lines[0].Type);
+        Assert.Null(lines[0].Words);
+        Assert.Equal("deleted", lines[1].Type);
+        Assert.Equal(2, lines[1].Words!.Count);
+        Assert.Equal("$49", lines[2].Words![0].Text);
+
+        Assert.Empty(RunFormatting.ParseTextDiff(null));
+        Assert.Empty(RunFormatting.ParseTextDiff("   "));
+        Assert.Empty(RunFormatting.ParseTextDiff("{not valid json"));
+    }
+
+    [Fact]
+    public void CountTextDiffChanges_CountsInsertedAndDeletedLines()
+    {
+        var lines = new List<TextDiffLineDto>
+        {
+            new("unchanged", "Header"),
+            new("deleted", "$29 / month"),
+            new("inserted", "$49 / month"),
+            new("inserted", "Annual billing available")
+        };
+
+        var (added, deleted) = RunFormatting.CountTextDiffChanges(lines);
+
+        Assert.Equal(2, added);
+        Assert.Equal(1, deleted);
+        Assert.Equal((0, 0), RunFormatting.CountTextDiffChanges([]));
     }
 
     private static DateTimeOffset CreateLocalTime(int year, int month, int day, int hour, int minute)

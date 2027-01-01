@@ -320,6 +320,70 @@
   background: var(--bg-stage);
 }
 
+.diff-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.diff-count-add {
+  color: var(--diff-add-fg);
+}
+
+.diff-count-del {
+  color: var(--diff-del-fg);
+}
+
+.diff-code {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-x: auto;
+  padding: 10px 0;
+}
+
+.diff-line {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  padding: 2px 18px 2px 0;
+}
+
+.diff-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diff-line.unchanged {
+  color: var(--text-muted);
+}
+
+.diff-line.deleted {
+  background: var(--diff-del-bg);
+  color: var(--diff-del-fg);
+}
+
+.diff-line.inserted {
+  background: var(--diff-add-bg);
+  color: var(--diff-add-fg);
+}
+
+.diff-gutter {
+  text-align: center;
+  user-select: none;
+  opacity: 0.75;
+}
+
+.word-del {
+  background: var(--diff-del-word);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.word-add {
+  background: var(--diff-add-word);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
 .extracted-pre {
   font-size: var(--text-sm);
   line-height: 1.65;

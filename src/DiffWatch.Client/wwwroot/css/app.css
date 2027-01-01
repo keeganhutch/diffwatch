@@ -27,6 +27,12 @@
   --status-err-bg: rgba(248, 113, 113, 0.14);
   --status-ok-bg: rgba(52, 211, 153, 0.12);
 
+  --diff-add-bg: rgba(52, 211, 153, 0.11);
+  --diff-add-word: rgba(52, 211, 153, 0.28);
+  --diff-add-fg: #a7f3d0;
+  --diff-del-bg: rgba(248, 113, 113, 0.12);
+  --diff-del-word: rgba(248, 113, 113, 0.30);
+  --diff-del-fg: #fecaca;
   --diff-mask: #ff2d55;
 
   --dot-neutral: #6e7781;

@@ -1,10 +1,14 @@
 using System.Globalization;
+using System.Text.Json;
+using DiffWatch.Shared.DTOs;
 using DiffWatch.Shared.Enums;
 
 namespace DiffWatch.Client.Services;
 
 public static class RunFormatting
 {
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
+
     public static string FormatRelativeTime(DateTimeOffset? value, DateTimeOffset? nowUtc = null)
     {
         if (!value.HasValue)
@@ -89,5 +93,42 @@ public static class RunFormatting
         }
 
         return $"{label} · {pixelDiffPercent.Value:0.00}%";
+    }
+
+    public static List<TextDiffLineDto> ParseTextDiff(string? textDiffJson)
+    {
+        if (string.IsNullOrWhiteSpace(textDiffJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<TextDiffLineDto>>(textDiffJson, WebJsonOptions) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    public static (int Added, int Deleted) CountTextDiffChanges(IReadOnlyList<TextDiffLineDto> lines)
+    {
+        var added = 0;
+        var deleted = 0;
+
+        foreach (var line in lines)
+        {
+            if (string.Equals(line.Type, "inserted", StringComparison.OrdinalIgnoreCase))
+            {
+                added++;
+            }
+            else if (string.Equals(line.Type, "deleted", StringComparison.OrdinalIgnoreCase))
+            {
+                deleted++;
+            }
+        }
+
+        return (added, deleted);
     }
 }
